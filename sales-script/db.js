@@ -8,7 +8,7 @@
 
   const SCRIPT_FIELDS = ['stage', 'scene', 'customer_says', 'reply', 'tips', 'channel', 'status', 'sort_order',
     'change_note', 'change_review_id', 'change_case_ids'];
-  const CASE_FIELDS = ['case_date', 'review_week', 'seller', 'channel', 'cohort', 'result', 'profile', 'dialogue',
+  const CASE_FIELDS = ['case_date', 'review_week', 'seller', 'channel', 'cohort', 'result', 'customer_nickname', 'profile', 'dialogue',
     'stuck_point', 'self_review', 'scenes', 'script_refs', 'ai_analysis', 'discussion', 'review_status'];
   const REVIEW_FIELDS = ['week', 'summary', 'todos', 'ai_brief'];
   const KNOWLEDGE_META = 'id,title,project,kind,channel,status,source_note,version,updated_at,char_count,chunk_count';

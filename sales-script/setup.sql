@@ -163,6 +163,8 @@ create table if not exists public.sales_cases (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- 已有案例允许后续手工补录客户的聊天昵称。
+alter table public.sales_cases add column if not exists customer_nickname text not null default '';
 create index if not exists sales_cases_week_idx on public.sales_cases (review_week desc);
 
 drop trigger if exists sales_cases_stamp on public.sales_cases;

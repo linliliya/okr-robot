@@ -30,6 +30,35 @@ function loadAI(result, mode = 'supabase', options = {}) {
   return { ai: window.SalesAI, requests, searches };
 }
 
+test('案例截图每批一次请求同时识别对话和昵称，合并重名、保留冲突选项', async () => {
+  const batches = [
+    { customer_nicknames: [' 小禾 07🌱 ', '客户', '销售甲', null], dialogue: [{ role: 'customer', text: '请发资料到 user@example.com' }] },
+    { customer_nicknames: ['小禾 07🌱', 'River-9', 'wxid_test123', '13800138000', 'abc@example.com', '[微信号]', '小…', { name: '误读' }],
+      dialogue: [{ role: 'sales', text: '好的' }] },
+  ];
+  const { ai, requests } = loadAI(() => batches.shift());
+  const result = copy(await ai.transcribeCaseImages(Array(7).fill('demo-image'), '销售甲'));
+  assert.deepEqual(result.customer_nicknames, ['小禾 07🌱', 'River-9']);
+  assert.deepEqual(result.dialogue, [{ role: 'customer', text: '请发资料到 [邮箱]' }, { role: 'sales', text: '好的' }]);
+  assert.deepEqual(requests.map(r => r.messages[0].content.filter(item => item.type === 'image_url').length), [6, 1]);
+  assert(requests.every(r => r.vision === true && r.json === true));
+  assert.match(requests[0].messages[0].content[0].text, /customer_nicknames/);
+});
+
+test('没有可辨认昵称时仍保留对话，助手截图和粘贴文字继续只整理对话', async () => {
+  const dialogue = [{ role: 'customer', text: '还有名额吗' }];
+  const { ai, requests } = loadAI({ dialogue });
+  assert.deepEqual(copy(await ai.transcribeCaseImages(['demo-image'])), { dialogue, customer_nicknames: [] });
+  assert.deepEqual(copy(await ai.transcribeImages(['demo-image'])), dialogue);
+  assert.deepEqual(copy(await ai.transcribeText('还有名额吗')), dialogue);
+  assert.doesNotMatch(JSON.stringify(requests.slice(1)), /customer_nicknames/);
+  const demo = loadAI(null, 'demo');
+  const ocr = copy(await demo.ai.transcribeCaseImages(['demo-image']));
+  assert.deepEqual(ocr.customer_nicknames, []);
+  assert.equal(ocr.dialogue[0].role, 'note');
+  assert.equal(demo.requests.length, 0);
+});
+
 test('推荐回复保留连续消息与独立备选方案，数组消息兼容现有字符串接口', async () => {
   const { ai, requests } = loadAI({
     replies: [
@@ -630,8 +659,9 @@ function editHarness(caseData, analysis) {
   const elements = new Map();
   const el = key => { if (!elements.has(key)) elements.set(key, new Element()); return elements.get(key); };
   const form = el('#ce');
-  for (const key of ['seller', 'channel', 'cohort', 'case_date', 'review_week', 'profile', 'stuck_point', 'self_review']) {
-    form[key] = new Element(); form[key].value = caseData[key];
+  form.elements = form;
+  for (const key of ['seller', 'channel', 'cohort', 'case_date', 'review_week', 'profile', 'stuck_point', 'self_review', 'customer_nickname']) {
+    form[key] = new Element(); form[key].value = caseData[key] || '';
   }
   const saved = [];
   const DB = {

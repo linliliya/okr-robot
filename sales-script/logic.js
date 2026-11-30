@@ -171,7 +171,7 @@
     const today = todayISO();
     return {
       id: null, case_date: today, review_week: weekStart(today), seller: seller || '',
-      channel: 'xiaoe', cohort: '', result: 'lost', profile: '', dialogue: [],
+      channel: 'xiaoe', cohort: '', result: 'lost', customer_nickname: '', profile: '', dialogue: [],
       stuck_point: '', self_review: '', scenes: [], script_refs: [], ai_analysis: null,
       discussion: '', review_status: 'pending', version: 1,
     };

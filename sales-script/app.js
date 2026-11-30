@@ -1263,22 +1263,26 @@
   // ======================================================================
   // 案例
   // ======================================================================
+  const caseCustomerHtml = c => c.customer_nickname
+    ? `<span style="overflow-wrap:anywhere">客户昵称：${esc(c.customer_nickname)}</span>` : '';
+
   function caseCard(c) {
     return `<a class="case-card ${c.result}" href="#/case/${c.id}">
-      <div class="case-meta">${resultBadge(c.result)}<b>${esc(c.seller)}</b>${chTag(c.channel)}${c.cohort ? `<span>${esc(c.cohort)}</span>` : ''}<span>${esc(L.fmtDateCN(c.case_date))}</span>
+      <div class="case-meta">${resultBadge(c.result)}<b>${esc(c.seller)}</b>${caseCustomerHtml(c)}${chTag(c.channel)}${c.cohort ? `<span>${esc(c.cohort)}</span>` : ''}<span>${esc(L.fmtDateCN(c.case_date))}</span>
         ${(c.scenes || []).map(s => `<span class="tag gray">${esc(s)}</span>`).join('')}<span class="spacer"></span>${statusBadge(c.review_status)}</div>
       ${c.stuck_point ? `<div class="case-point">${esc(c.stuck_point)}</div>` : ''}
     </a>`;
   }
 
   function viewCases() {
-    const f = S.caseFilter || (S.caseFilter = { week: '', result: '', ch: '', seller: '', status: '' });
+    const f = S.caseFilter || (S.caseFilter = { week: '', result: '', ch: '', seller: '', status: '', nickname: '' });
     const weeks = uniq(S.cases.map(c => c.review_week)).sort().reverse();
     const sellers = uniq(S.cases.map(c => c.seller)).sort((a, b) => a.localeCompare(b, 'zh'));
     const opt = (v, t, cur) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(t)}</option>`;
     app().innerHTML = `
       <div class="page-head"><div><h1>案例</h1><p class="sub">销售每周提交成交和流失的案例，复盘会上一起过</p></div><a class="btn" href="#/case/new">+ 提交案例</a></div>
       <div class="toolbar">
+        <input type="search" id="cf-nickname" aria-label="按客户昵称搜索" placeholder="按客户昵称搜索" value="${esc(f.nickname)}">
         <select id="cf-week" style="width:auto">${opt('', '全部周', f.week)}${weeks.map(w => opt(w, L.weekLabel(w), f.week)).join('')}</select>
         <div class="chips" id="cf-result">${[['', '全部'], ['won', '成交'], ['lost', '流失']].map(([k, t]) => `<button class="chip ${f.result === k ? 'on' : ''}" data-r="${k}">${t}</button>`).join('')}</div>
         <select id="cf-ch" style="width:auto">${opt('', '全部渠道', f.ch)}${L.CASE_CHANNELS.map(k => opt(k, L.CHANNELS[k].label, f.ch)).join('')}</select>
@@ -1287,7 +1291,9 @@
       </div>
       <div id="cf-body"></div>`;
     const draw = () => {
+      const nickname = f.nickname.trim().toLowerCase();
       const list = S.cases.filter(c => (!f.week || c.review_week === f.week) && (!f.result || c.result === f.result)
+        && (!nickname || (c.customer_nickname || '').toLowerCase().includes(nickname))
         && (!f.ch || c.channel === f.ch) && (!f.seller || c.seller === f.seller) && (!f.status || c.review_status === f.status));
       const body = $('#cf-body');
       if (!S.cases.length) {
@@ -1305,6 +1311,7 @@
       }).join('');
     };
     draw();
+    $('#cf-nickname').addEventListener('input', e => { f.nickname = e.target.value; draw(); });
     const bind = (id, key) => $(id).addEventListener('change', e => { f[key] = e.target.value; draw(); });
     bind('#cf-week', 'week'); bind('#cf-ch', 'ch'); bind('#cf-seller', 'seller'); bind('#cf-status', 'status');
     $$('#cf-result [data-r]').forEach(b => b.addEventListener('click', () => {
@@ -1398,7 +1405,7 @@
     app().innerHTML = `
       <a class="back" href="#/cases">← 案例</a>
       <div class="page-head">
-        <div class="case-meta" style="font-size:14px">${resultBadge(c.result)}<span>案例 #${c.id}</span><b>${esc(c.seller)}</b>${chTag(c.channel)}${c.cohort ? `<span>${esc(c.cohort)}</span>` : ''}
+        <div class="case-meta" style="font-size:14px">${resultBadge(c.result)}<span>案例 #${c.id}</span><b>${esc(c.seller)}</b>${caseCustomerHtml(c)}${chTag(c.channel)}${c.cohort ? `<span>${esc(c.cohort)}</span>` : ''}
           <span>${esc(L.fmtDateCN(c.case_date))}</span><a href="#/review/${c.review_week}">归入 ${esc(L.weekLabel(c.review_week))} 的复盘会</a>${statusBadge(c.review_status)}</div>
         <div class="row"><button class="btn danger sm" id="cs-del">删除</button><a class="btn sm" href="#/case/${c.id}/edit">编辑</a></div>
       </div>
@@ -1451,6 +1458,7 @@
     const d = orig ? clone(orig) : L.emptyCase(S.me);
     d.dialogue = L.normDialogue(d.dialogue);
     let images = [];
+    let recognizingImages = false;
     const backHref = orig ? '#/case/' + id : '#/cases';
     const cohorts = uniq(S.cases.map(c => c.cohort));
     const sellers = uniq(S.cases.map(c => c.seller).concat(S.me));
@@ -1486,6 +1494,9 @@
           <div data-pane="text" hidden>
             <textarea id="ce-raw" rows="8" placeholder="把聊天文字贴进来。每行开头写了「客户：」「销售：」的会直接识别，其他格式交给 AI 整理"></textarea>
             <div class="row" style="margin-top:10px"><button type="button" class="btn" id="ce-parse">整理成对话</button><span class="hint" id="ce-parse-st"></span></div>
+          </div>
+          <div class="field" style="margin-top:16px">
+            <label for="ce-nickname">客户昵称</label><input type="text" name="customer_nickname" id="ce-nickname" value="${esc(d.customer_nickname)}" placeholder="截图中的昵称或备注名，也可以手动填写">
           </div>
           <div style="margin-top:18px">
             <div class="row between"><div class="label" style="margin:0">对话 <span class="faint">（可以直接改；角色识别错了就在左边改过来）</span></div><button type="button" class="linkbtn danger" id="ce-clear">清空</button></div>
@@ -1575,28 +1586,48 @@
       if (d.dialogue.length && !(await confirmBox('清空对话？', '', '清空', true))) return;
       d.dialogue = []; dirty(); drawDlg();
     });
-    const addDialogue = async (list) => {
-      if (!list.length) return toast('没识别出对话内容', true);
+    const addDialogue = async (list, nicknames = []) => {
+      if (!form.isConnected) return false;
+      if (!list.length) { toast('没识别出对话内容', true); return false; }
+      let how = 'replace';
       if (d.dialogue.length) {
-        const how = await choiceBox('已经有对话了', `新识别出 ${list.length} 条，怎么处理？`,
+        how = await choiceBox('已经有对话了', `新识别出 ${list.length} 条，怎么处理？`,
           [{ label: '取消', value: null, cls: 'plain' }, { label: '替换掉', value: 'replace', cls: 'plain' }, { label: '接在后面', value: 'append' }]);
-        if (!how) return;
-        d.dialogue = how === 'replace' ? list : d.dialogue.concat(list);
-      } else d.dialogue = list;
+        if (!how || !form.isConnected) return false;
+      }
+      const nicknameInput = form.elements.customer_nickname;
+      const current = nicknameInput.value.trim();
+      if (!current && nicknames.length === 1) {
+        nicknameInput.value = nicknames[0];
+      } else if (nicknames.some(name => name !== current)) {
+        const choices = nicknames.filter(name => name !== current).map(name => ({ label: name, value: name }));
+        const selection = await choiceBox('核对客户昵称',
+          current ? `案例里填的是「${current}」。请选择这段对话对应的客户。` : '截图里有多个昵称，请选择这段对话对应的客户。',
+          [{ label: '取消导入', value: null, cls: 'plain' },
+            { label: current ? '保留原昵称' : '稍后手动填写', value: '', cls: 'plain' }, ...choices]);
+        if (selection === null || !form.isConnected) return false;
+        if (selection) nicknameInput.value = selection;
+      }
+      d.dialogue = how === 'replace' ? list : d.dialogue.concat(list);
       dirty(); drawDlg();
-      toast(`识别出 ${list.length} 条，检查一下角色对不对`);
+      toast(`识别出 ${list.length} 条，请核对后保存`);
+      return true;
     };
 
     // 截图
     const drawThumbs = () => {
-      $('#ce-thumbs').innerHTML = images.map((u, i) => `<figure><img src="${u}" alt="截图 ${i + 1}"><button type="button" data-rm="${i}">×</button></figure>`).join('');
+      if (!form.isConnected) return;
+      $('#ce-thumbs').innerHTML = images.map((u, i) => `<figure><img src="${u}" alt="截图 ${i + 1}"><button type="button" data-rm="${i}" ${recognizingImages ? 'disabled' : ''}>×</button></figure>`).join('');
       $$('#ce-thumbs [data-rm]').forEach(b => b.addEventListener('click', () => { images.splice(+b.dataset.rm, 1); drawThumbs(); }));
-      $('#ce-ocr').disabled = !images.length;
+      $('#ce-ocr').disabled = recognizingImages || !images.length;
       $('#ce-ocr-st').textContent = images.length ? `${images.length} 张（长截图会自动切开）` : '';
     };
     const addFiles = async files => {
       if (!files.length) return;
-      try { images = images.concat(await prepareImages(files)); drawThumbs(); } catch (e) { showErr(e); }
+      try {
+        const prepared = await prepareImages(files);
+        if (form.isConnected) { images.push(...prepared); drawThumbs(); }
+      } catch (e) { if (form.isConnected) showErr(e); }
     };
     const drop = $('#ce-drop');
     drop.addEventListener('click', () => $('#ce-file').click());
@@ -1613,12 +1644,20 @@
       addFiles(imgs);
     };
     document.addEventListener('paste', onPaste);
-    $('#ce-ocr').addEventListener('click', () => withBusy($('#ce-ocr'), '识别中…', async () => {
-      try {
-        await addDialogue(await AI.transcribeImages(images, form.seller.value.trim()));
-        images = []; drawThumbs();
-      } catch (e) { showErr(e); }
-    }));
+    $('#ce-ocr').addEventListener('click', async e => {
+      const button = e.currentTarget;
+      const batch = images.slice();
+      recognizingImages = true;
+      drawThumbs();
+      await withBusy(button, '识别中…', async () => {
+        try {
+          const result = await AI.transcribeCaseImages(batch, form.seller.value.trim());
+          if (await addDialogue(result.dialogue, result.customer_nicknames)) images.splice(0, batch.length);
+        } catch (error) { if (form.isConnected) showErr(error); }
+      });
+      recognizingImages = false;
+      drawThumbs();
+    });
 
     // 粘贴文字
     $('#ce-parse').addEventListener('click', () => withBusy($('#ce-parse'), '整理中…', async () => {
@@ -1626,8 +1665,7 @@
       if (!raw) return toast('先粘贴聊天文字', true);
       try {
         const local = L.parseDialogue(L.maskSensitive(raw));
-        await addDialogue(local || await AI.transcribeText(raw, form.seller.value.trim()));
-        $('#ce-raw').value = '';
+        if (await addDialogue(local || await AI.transcribeText(raw, form.seller.value.trim()))) $('#ce-raw').value = '';
       } catch (e) { showErr(e); }
     }));
 
@@ -1695,6 +1733,7 @@
       d.review_week = form.review_week.value || L.weekStart(d.case_date);
       d.dialogue = L.normDialogue(d.dialogue).map(x => ({ role: x.role, text: L.maskSensitive(x.text) }));
       d.profile = L.maskSensitive(d.profile);
+      d.customer_nickname = L.maskSensitive(form.elements.customer_nickname.value.trim());
     };
 
     // AI 分析
@@ -1999,7 +2038,7 @@
       const earlier = S.cases.filter(c => c.review_week < week && c.review_status === 'pending');
       const groups = L.groupCasesByScene(cs);
       const card = c => `<details class="rc ${c.review_status !== 'pending' ? 'done' : ''}" data-case="${c.id}" ${opened.has(String(c.id)) ? 'open' : ''}>
-          <summary><div class="case-meta"><b>${esc(c.seller)}</b>${chTag(c.channel)}${c.cohort ? `<span>${esc(c.cohort)}</span>` : ''}<span class="faint">#${c.id}</span><span class="spacer"></span>${statusBadge(c.review_status)}</div>
+          <summary><div class="case-meta"><b>${esc(c.seller)}</b>${caseCustomerHtml(c)}${chTag(c.channel)}${c.cohort ? `<span>${esc(c.cohort)}</span>` : ''}<span class="faint">#${c.id}</span><span class="spacer"></span>${statusBadge(c.review_status)}</div>
             ${c.stuck_point ? `<div class="case-point">${esc(c.stuck_point)}</div>` : ''}</summary>
           <div class="rc-body">
             ${L.normDialogue(c.dialogue).length ? `<div class="chat-scroll" style="max-height:340px">${chatHtml(c.dialogue)}</div>` : ''}
