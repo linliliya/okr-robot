@@ -1,0 +1,11 @@
+#member-access { font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; color: #203546; }
+.member-panel { box-sizing: border-box; width: min(30rem, calc(100% - 2rem)); margin: 14vh auto; padding: 2rem; border: 1px solid #d7e2e9; border-radius: 1rem; background: #fff; }
+.member-panel h1 { margin: 0 0 .45rem; font-size: 1.5rem; }
+.member-panel p { margin: .5rem 0 1.25rem; }
+.member-panel a, .member-panel button { display: inline-block; border: 0; border-radius: .5rem; padding: .5rem 1rem; background: #244754; color: white; text-decoration: none; }
+.member-bar { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:.5rem 1rem; margin: auto; padding:.5rem max(1rem,4vw); background: #fff; border-bottom: 1px solid #dce5ea; font-size:.85rem; }
+.member-bar a { margin-right:auto; color:inherit; }
+.member-bar summary, #member-access button { cursor:pointer; }
+.member-bar button { border:1px solid #b9cbd2; background:white; border-radius:.4rem; padding:.25rem .65rem; color:inherit; }
+.member-bar form { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; padding:.35rem 0; }
+.member-bar input { border:1px solid #b9cbd2; border-radius:.4rem; padding:.35rem; }
