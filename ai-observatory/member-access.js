@@ -1,4 +1,5 @@
-const loginUrl = '/access/login.html?next=' + encodeURIComponent('/ai-observatory/');
+import { handleBoardInvite, renderBoardLogin } from './accept-invite.js';
+import { mountAccessManager } from './manage-access.js';
 
 function element(tag, text) {
   const node = document.createElement(tag);
@@ -16,24 +17,26 @@ export function startMemberAccess(container, onMemberChange) {
   let currentUser = null;
   let generation = 0;
   let active = true;
+  let mode = 'loading';
+  let releaseManager = () => {};
 
   function reset() {
     generation++;
+    releaseManager();
+    releaseManager = () => {};
     currentUser = null;
     onMemberChange(null);
   }
   function showLogin(message) {
+    const alreadyShowing = mode === 'login';
     reset();
-    const heading = element('h1', '团队选题观察台');
-    const link = element('a', '使用公司账号登录');
-    link.href = loginUrl;
-    const panel = element('section', '');
-    panel.className = 'member-panel';
-    panel.append(heading, element('p', message), link);
-    container.replaceChildren(panel);
+    if (alreadyShowing) return;
+    mode = 'login';
+    renderBoardLogin({ client, container, onComplete: synchronize, message });
   }
   function showDenied() {
     reset();
+    mode = 'denied';
     const panel = element('section', '');
     panel.className = 'member-panel';
     const button = element('button', '切换账号');
@@ -42,11 +45,17 @@ export function startMemberAccess(container, onMemberChange) {
     container.replaceChildren(panel);
   }
   async function signOut() {
-    const { error } = await client.auth.signOut({ scope: 'local' });
-    if (error) { showLogin('退出失败，请刷新后重试。'); return; }
-    showLogin('已退出当前账号。');
+    reset();
+    mode = 'signing-out';
+    container.replaceChildren(element('p', '正在退出…'));
+    try {
+      const { error } = await client.auth.signOut({ scope: 'local' });
+      if (error) throw error;
+      showLogin('已退出当前账号。');
+    } catch { showLogin('退出失败，请刷新后重试。'); }
   }
-  function showMember(email) {
+  function showMember(email, id) {
+    mode = 'member';
     const heading = element('a', '内部工具');
     heading.href = '/';
     const leave = element('button', '退出');
@@ -78,6 +87,25 @@ export function startMemberAccess(container, onMemberChange) {
     bar.setAttribute('aria-label', '成员账号');
     bar.append(heading, element('span', email), details, leave);
     container.replaceChildren(bar);
+    const controller = new AbortController();
+    const valid = () => active && currentUser === id && !controller.signal.aborted;
+    async function managementRpc(name, args = {}) {
+      const { data, error } = await client.auth.getSession();
+      if (!valid() || error || data.session?.user.id !== id) throw Object.assign(new Error('session expired'),{status:403});
+      const result = await fetch(config.url + '/rest/v1/rpc/' + name, {
+        method: 'POST', headers: { apikey:config.key, Authorization:'Bearer ' + data.session.access_token, 'Content-Type':'application/json' },
+        body: JSON.stringify(args), cache:'no-store', redirect:'error', signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]),
+      });
+      if (!valid()) throw Object.assign(new Error('session expired'), {status:403});
+      if (!result.ok) {
+        const detail = await result.json().catch(() => ({}));
+        throw Object.assign(new Error('management unavailable'), {status:result.status, reason:detail.message});
+      }
+      const raw = await result.text();
+      return raw.trim() ? JSON.parse(raw) : null;
+    }
+    const unmount = mountAccessManager(bar,managementRpc);
+    releaseManager = () => {controller.abort(); unmount();};
   }
   function rpc(session, signal) {
     return fetch(config.url + '/rest/v1/rpc/team_observatory_member_today', {
@@ -96,6 +124,8 @@ export function startMemberAccess(container, onMemberChange) {
       if (!session) { showLogin('使用已获授权的公司账号查看今天的选题。'); return; }
       const id = session.user.id;
       if (currentUser === id) return;
+      releaseManager();
+      releaseManager = () => {};
       currentUser = null;
       onMemberChange(null);
       const first = await rpc(session, AbortSignal.timeout(15000));
@@ -104,7 +134,7 @@ export function startMemberAccess(container, onMemberChange) {
       if (!first.ok) throw new Error('unavailable');
       currentUser = id;
       let initial = first;
-      showMember(session.user.email);
+      showMember(session.user.email,id);
       onMemberChange({fetchToday: async signal => {
         if (signal.aborted) throw signal.reason;
         if (!active || currentUser !== id) return new Response(null, {status: 403});
@@ -127,12 +157,21 @@ export function startMemberAccess(container, onMemberChange) {
     }
   }
 
-  const {data: {subscription}} = client.auth.onAuthStateChange((event, session) => {
-    if (!active) return;
-    if (!session || event === 'SIGNED_OUT') { showLogin('使用已获授权的公司账号查看今天的选题。'); return; }
-    if (currentUser && currentUser !== session.user.id) reset();
-    setTimeout(synchronize, 0);
-  });
-  synchronize();
-  return () => { active = false; reset(); subscription.unsubscribe(); };
+  let subscription;
+  function observe() {
+    if (!active || subscription) return;
+    subscription = client.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if (!session || event === 'SIGNED_OUT') { showLogin('使用已获授权的公司账号查看今天的选题。'); return; }
+      if (currentUser && currentUser !== session.user.id) {
+        reset();
+        mode = 'loading';
+        container.replaceChildren(element('p','正在检查访问权限…'));
+      }
+      setTimeout(synchronize, 0);
+    }).data.subscription;
+    void synchronize();
+  }
+  if (!handleBoardInvite({client,container,onComplete:observe})) observe();
+  return () => { active = false; reset(); subscription?.unsubscribe(); };
 }

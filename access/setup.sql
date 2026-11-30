@@ -55,9 +55,18 @@ begin
  return new;
 end;
 $$;
-drop trigger if exists staff_signup_allowlist on auth.users;
-create trigger staff_signup_allowlist before insert or update of email on auth.users
- for each row execute function app_private.check_signup_email();
+-- Preserve the optional observatory invitation gate on portals where it is installed.
+do $gate$
+begin
+ if to_regprocedure('team_observatory_private.check_signup_email_with_invite()') is not null then
+   create or replace trigger staff_signup_allowlist before insert or update of email,raw_user_meta_data on auth.users
+     for each row execute function team_observatory_private.check_signup_email_with_invite();
+ else
+   create or replace trigger staff_signup_allowlist before insert or update of email on auth.users
+     for each row execute function app_private.check_signup_email();
+ end if;
+end;
+$gate$;
 
 create or replace function public.list_staff_access()
 returns jsonb language plpgsql stable security definer set search_path='' as $$
