@@ -6,7 +6,7 @@
   const AIStatus = window.SalesAIStatus;
   const DEPARTMENTS = ['销售', '运营', '内容', '交付', '产品', '其他'];
   const BG_KEY = 'ai_background';
-  const CONTENT_FIELDS = ['stage', 'scene', 'customer_says', 'reply', 'tips', 'channel'];
+  const CONTENT_FIELDS = ['stage', 'scene', 'customer_says', 'reply', 'tips', 'channel', 'camp'];
   const KNOWLEDGE_KINDS = { detail: '课程详情页', live: '销转直播', faq: '常见问题', other: '其他资料' };
 
   // ---------- 小工具 ----------
@@ -134,11 +134,14 @@
   const statusBadge = s => s === 'discussed' ? '<span class="badge discussed">已讨论</span>'
     : s === 'skipped' ? '<span class="badge discussed">不讨论</span>' : '<span class="badge pending">待复盘</span>';
   const channelOptions = (keys, cur) => keys.map(k => `<option value="${k}" ${cur === k ? 'selected' : ''}>${esc(L.CHANNELS[k].label)}</option>`).join('');
+  function campOptions(selected) {
+    return Object.entries(L.CAMPS).map(([key, label]) => `<option value="${key}" ${key === selected ? 'selected' : ''}>${esc(label)}</option>`).join('');
+  }
 
   // ---------- 状态 ----------
   const S = {
     session: null, me: '', email: '', userId: '',
-    scripts: [], cases: [], reviews: [], bg: '', knowledgeProject: '',
+    scripts: [], cases: [], reviews: [], bg: '', knowledgeProject: '', assistantCamp: 'ai',
     dirty: new Set(), lastHash: '', skipHash: false, started: false, seq: 0,
   };
   // 每次渲染页面拿一个令牌；异步数据回来时页面已经换了，就不再往页面上写
@@ -351,6 +354,9 @@
       ${empty ? '<div class="note warn" style="margin-bottom:14px">话术库还是空的，推荐会不太准。先去 <a href="#/import">导入话术文档</a> 吧。</div>' : ''}
       <div class="grid2">
         <div class="card">
+          <div class="field"><label for="as-camp">适用训练营</label>
+            <select id="as-camp"><option value="" disabled>请选择训练营</option>${campOptions(S.assistantCamp)}</select>
+            <p class="hint">选择具体训练营会同时参考通用话术和资料；选择“通用”只参考两营共用的内容。</p></div>
           <div class="field"><label>客户说了什么 <b>*</b></label>
             <textarea id="as-msg" rows="3" placeholder="例：太贵了，我再考虑考虑"></textarea></div>
           <div class="field"><label>前面的聊天（选填，贴上会更准）</label>
@@ -364,7 +370,6 @@
             <button class="btn plain" id="as-stop" hidden>停止生成</button>
             <button class="btn" id="as-go">生成推荐回答</button>
           </div>
-          ${knowledgeScopeHtml('as-knowledge')}
           <p class="hint" id="as-progress" role="status" aria-live="polite"></p>
         </div>
         <div id="as-result"><div class="card empty" style="padding:48px 20px">推荐回答会显示在这里<br><span class="faint">⌘ / Ctrl + Enter 快速生成</span></div></div>
@@ -373,22 +378,30 @@
       <div id="as-logs-error" class="note warn" style="margin-bottom:10px" hidden></div>
       <div class="card" id="as-logs"><span class="muted">加载中…</span></div>`;
 
-    bindKnowledgeScope('as-knowledge');
     let logs = [], pending = false, requestId = 0, logsLoadId = 0, activeLogId = null;
+    $('#as-camp').addEventListener('change', e => {
+      S.assistantCamp = e.target.value;
+      ++requestId;
+      activeLogId = null;
+      $('#as-progress').textContent = '';
+      $('#as-result').innerHTML = '<div class="card empty">点击「生成推荐回答」，匹配所选训练营的话术。</div>';
+    });
     const deletingLogs = new Set(), deletedLogs = new Set();
     const go = async (forceGenerate = false) => {
       if (pending) return;
       const message = $('#as-msg').value.trim();
       if (!message) return toast('先填客户说了什么', true);
       const context = $('#as-ctx').value.trim(), channel = $('#as-ch').value;
-      const knowledgeProject = $('#as-knowledge').value;
+      const camp = $('#as-camp').value;
+      if (!L.isCamp(camp)) return toast('请先选择适用训练营', true);
+      const knowledgeProject = L.campProject(camp);
       const controller = new AbortController(), id = ++requestId;
       activeLogId = null;
       const current = () => alive() && id === requestId;
       S.assistantAbort = controller;
       pending = true;
       const button = $('#as-go'), stop = $('#as-stop'), progress = $('#as-progress'), resultBox = $('#as-result');
-      const fields = $$('#as-msg, #as-ctx, #as-ch, #as-knowledge, #as-shot');
+      const fields = $$('#as-msg, #as-ctx, #as-ch, #as-camp, #as-shot');
       fields.forEach(el => { el.disabled = true; });
       button.disabled = true; button.innerHTML = '<span class="spin"></span> 处理中…'; stop.hidden = false;
       progress.textContent = '正在匹配话术库…';
@@ -396,7 +409,7 @@
       let legacyNote = '';
       try {
         const result = await AI.suggest({ message, context, channel, scripts: S.scripts, cases: S.cases, bg: S.bg,
-          knowledgeProject, forceGenerate, signal: controller.signal, onProgress(event) {
+          camp, knowledgeProject, forceGenerate, signal: controller.signal, onProgress(event) {
             if (!current() || controller.signal.aborted) return;
             if (event.type === 'stage') progress.textContent = event.message;
             if (event.type === 'status') progress.textContent = `正在使用 ${event.provider === 'deepseek' ? 'DeepSeek' : 'ChatGPT'} 生成…`;
@@ -500,7 +513,7 @@
       box.innerHTML = logs.length ? logs.map((l, i) => `<div class="log-item assistant-log" data-log-id="${esc(l.id)}">
           <button type="button" class="log-open" data-log-open="${i}" ${deletingLogs.has(String(l.id)) ? 'disabled' : ''}>
             <span class="log-msg">${esc(l.message)}</span>
-            <span class="faint">${esc(L.fmtDateTime(l.created_at))}${l.result && l.result.scene ? ' · ' + esc(l.result.scene) : ''}${l.feedback === 'good' ? ' · 👍 好用' : l.feedback === 'bad' ? ' · 👎 不好用' : ''}</span>
+            <span class="faint">${esc(L.fmtDateTime(l.created_at))}${l.result && L.isCamp(l.result.camp) ? ' · ' + esc(L.CAMPS[l.result.camp]) : ''}${l.result && l.result.scene ? ' · ' + esc(l.result.scene) : ''}${l.feedback === 'good' ? ' · 👍 好用' : l.feedback === 'bad' ? ' · 👎 不好用' : ''}</span>
           </button>
           <button type="button" class="linkbtn danger log-delete" data-log-delete="${i}" aria-label="删除提问 ${esc(l.message)}" ${deletingLogs.has(String(l.id)) ? 'disabled' : ''}>${deletingLogs.has(String(l.id)) ? '处理中…' : '删除'}</button>
         </div>`).join('') : '<span class="muted">还没有提问记录</span>';
@@ -511,11 +524,8 @@
         activeLogId = l.id;
         $('#as-progress').textContent = '';
         $('#as-ch').value = l.channel || 'all';
-        const project = l.result && l.result.context_used && l.result.context_used.knowledge_project || '';
-        const scope = $('#as-knowledge');
-        scope.dataset.historyProject = project;
-        if (![...scope.options].some(o => o.value === project)) scope.add(new Option(project + '（历史范围）', project));
-        scope.value = project; S.knowledgeProject = project;
+        $('#as-camp').value = l.result && L.isCamp(l.result.camp) ? l.result.camp : '';
+        if ($('#as-camp').value) S.assistantCamp = $('#as-camp').value;
         $('#as-msg').value = l.message;
         $('#as-ctx').value = l.context || '';
         if (l.result) renderSuggestion($('#as-result'), l.result, l, l.message, loadLogs, () => go(true));
@@ -610,7 +620,7 @@
       ${r.demo ? '<div class="note warn" style="margin-bottom:10px">演示模式，当前显示本地话术，未调用 AI。</div>' : ''}
       ${r.source === 'library' ? `<div class="note library-match">已匹配话术库原话 · 未调用 AI${r.matched_script ? `<div>${scriptRef(r.matched_script.id, r.matched_script.version)}</div>` : ''}${onAdapt ? '<button class="btn plain sm" data-adapt style="margin-top:8px">结合当前聊天调整</button>' : ''}</div>` : ''}
       ${contextUsedHtml(r)}
-      <div class="row" style="margin-bottom:12px"><span class="tag">场景：${esc(r.scene || '未识别')}</span><span class="muted">${esc(r.intent)}</span></div>
+      <div class="row" style="margin-bottom:12px"><span class="tag">${esc(L.isCamp(r.camp) ? L.CAMPS[r.camp] : '训练营未标注')}</span><span class="tag">场景：${esc(r.scene || '未识别')}</span><span class="muted">${esc(r.intent)}</span></div>
       ${salesInternalHtml(r.internal_notes)}
       ${replies.length ? '<p class="hint" style="margin-bottom:10px">客户消息可以逐条复制，内部提示供销售参考。</p>' : ''}
       ${replies.map((x, i) => {
@@ -633,7 +643,7 @@
     }));
     const add = $('#sg-add', el);
     if (add) add.addEventListener('click', () => {
-      const prefill = prepareAiScriptPrefill(r.new_script, { customer_says: message || '' });
+      const prefill = prepareAiScriptPrefill(r.new_script, { camp: L.isCamp(r.camp) ? r.camp : 'ai', customer_says: message || '' });
       if (!prefill) return toast('这份草稿含有内部说明，请先重新生成客户话术', true);
       openScriptEditor(null, { prefill, change_note: '话术助手发现话术库里缺这个场景' });
     });
@@ -682,12 +692,13 @@
   // 话术库
   // ======================================================================
   function viewLibrary() {
-    const f = S.libFilter || (S.libFilter = { q: '', ch: '', arch: false });
+    const f = S.libFilter || (S.libFilter = { q: '', ch: '', camp: '', arch: false });
     app().innerHTML = `
       <div class="page-head"><div><h1>话术库</h1><p class="sub">按阶段和场景整理，每次修改都会留下版本记录</p></div>
         <div class="row"><a class="btn plain" href="#/background">给 AI 的指引</a><a class="btn plain" href="#/knowledge">训练营知识库</a><a class="btn ghost" href="#/import">导入话术文档</a><button class="btn" id="lib-new">+ 新增话术</button></div></div>
       <div class="toolbar">
         <input type="search" id="lib-q" placeholder="搜索场景、客户说法、话术内容" value="${esc(f.q)}">
+        <select id="lib-camp" aria-label="按话术归属筛选" style="width:auto"><option value="">全部训练营</option>${campOptions(f.camp)}</select>
         <div class="chips" id="lib-ch">${[['', '全部渠道'], ['xiaoe', '小鹅通'], ['bilibili', 'B站']].map(([k, t]) => `<button class="chip ${f.ch === k ? 'on' : ''}" data-ch="${k}">${t}</button>`).join('')}</div>
         <label class="muted"><input type="checkbox" id="lib-arch" ${f.arch ? 'checked' : ''}> 显示已停用</label>
       </div>
@@ -700,6 +711,7 @@
         return;
       }
       let list = S.scripts.filter(s => f.arch || s.status !== 'archived');
+      if (f.camp) list = list.filter(s => L.scriptCamp(s) === f.camp);
       if (f.ch) list = list.filter(s => L.scriptChannelMatch(s, f.ch));
       list = L.searchScripts(list, f.q);
       if (!list.length) { body.innerHTML = '<div class="empty">没有找到匹配的话术</div>'; return; }
@@ -712,6 +724,7 @@
     };
     draw();
     $('#lib-q').addEventListener('input', e => { f.q = e.target.value; draw(); });
+    $('#lib-camp').addEventListener('change', e => { f.camp = e.target.value; draw(); });
     $$('#lib-ch [data-ch]').forEach(b => b.addEventListener('click', () => {
       f.ch = b.dataset.ch;
       $$('#lib-ch .chip').forEach(x => x.classList.toggle('on', x === b));
@@ -719,7 +732,7 @@
     }));
     $('#lib-arch').addEventListener('change', e => { f.arch = e.target.checked; draw(); });
     $('#lib-new').addEventListener('click', async () => {
-      const saved = await openScriptEditor(null, {});
+      const saved = await openScriptEditor(null, { prefill: { camp: f.camp || 'ai' } });
       if (saved) draw();
     });
   }
@@ -727,7 +740,7 @@
   function scriptCard(s, u) {
     const recent = s.version > 1 && Date.now() - new Date(s.updated_at).getTime() < 7 * 864e5;
     return `<a class="script-card ${s.status === 'archived' ? 'archived' : ''}" href="#/script/${s.id}">
-      <div class="sc-head"><b>${esc(s.scene)}</b>${s.channel !== 'all' ? chTag(s.channel) : ''}<span class="ver">v${s.version}</span>${recent ? '<span class="badge new">最近更新</span>' : ''}${s.status === 'archived' ? '<span class="tag gray">已停用</span>' : ''}</div>
+      <div class="sc-head"><b>${esc(s.scene)}</b><span class="tag gray">${esc(L.CAMPS[L.scriptCamp(s)])}</span>${s.channel !== 'all' ? chTag(s.channel) : ''}<span class="ver">v${s.version}</span>${recent ? '<span class="badge new">最近更新</span>' : ''}${s.status === 'archived' ? '<span class="tag gray">已停用</span>' : ''}</div>
       ${s.customer_says ? `<div class="sc-says">客户：${esc(s.customer_says.split('\n')[0])}</div>` : ''}
       ${replyMessagesHtml(s.reply, { compact: true })}
       <div class="sc-meta">${esc(L.fmtDateTime(s.updated_at))} ${esc(s.updated_by_name)}${s.version > 1 ? ' 改过' : ' 添加'}${u ? ' · ' + L.usageText(u) : ''}</div>
@@ -752,7 +765,7 @@
         <div class="card">
           <div class="row between" style="align-items:flex-start">
             <div><div class="faint">${esc(s.stage || '其他')}</div>
-              <h1 class="row" style="gap:10px">${esc(s.scene)} <span class="ver" style="font-size:15px">v${s.version}</span>${chTag(s.channel)}${s.status === 'archived' ? '<span class="tag gray">已停用</span>' : ''}</h1></div>
+              <h1 class="row" style="gap:10px">${esc(s.scene)} <span class="ver" style="font-size:15px">v${s.version}</span><span class="tag gray">${esc(L.CAMPS[L.scriptCamp(s)])}</span>${s.channel === 'all' ? '<span class="tag gray">全渠道</span>' : chTag(s.channel)}${s.status === 'archived' ? '<span class="tag gray">已停用</span>' : ''}</h1></div>
             <div class="row"><button class="btn plain sm" id="sc-arch">${s.status === 'archived' ? '恢复启用' : '停用'}</button><button class="btn sm" id="sc-edit">修改话术</button></div>
           </div>
           <div class="detail-block" style="margin-top:14px"><div class="label">客户常说</div>${s.customer_says ? `<div class="pre">${esc(s.customer_says)}</div>` : '<span class="faint">没填</span>'}</div>
@@ -807,7 +820,7 @@
     }));
     $$('[data-restore]', box).forEach(b => b.addEventListener('click', async () => {
       const v = versions[+b.dataset.restore];
-      const saved = await openScriptEditor(s, { prefill: pickContent(v.snapshot), change_note: `恢复到 v${v.version}` });
+      const saved = await openScriptEditor(s, { prefill: { ...pickContent(v.snapshot), camp: L.scriptCamp(v.snapshot) }, change_note: `恢复到 v${v.version}` });
       if (saved) viewScript(id);
     }));
   }
@@ -816,8 +829,15 @@
     return L.diffText(a, b).map(p => p.type === 'same' ? esc(p.text) : p.type === 'add' ? `<ins>${esc(p.text)}</ins>` : `<del>${esc(p.text)}</del>`).join('');
   }
   function versionDiffHtml(prev, cur) {
-    const FIELDS = [['scene', '场景'], ['stage', '阶段'], ['customer_says', '客户常说'], ['reply', '发送消息'], ['tips', '要点 / 禁忌'], ['channel', '适用渠道'], ['status', '状态']];
-    const show = (k, v) => k === 'channel' ? (L.CHANNELS[v] || L.CHANNELS.all).label : k === 'status' ? (v === 'archived' ? '已停用' : '启用') : (v || '');
+    const FIELDS = [['scene', '场景'], ['stage', '阶段'], ['camp', '适用训练营'], ['customer_says', '客户常说'], ['reply', '发送消息'], ['tips', '要点 / 禁忌'], ['channel', '适用渠道'], ['status', '状态']];
+    cur = { ...cur, camp: L.scriptCamp(cur) };
+    if (prev) prev = { ...prev, camp: L.scriptCamp(prev) };
+    const show = (k, v) => {
+      if (k === 'camp') return L.CAMPS[v];
+      if (k === 'channel') return (L.CHANNELS[v] || L.CHANNELS.all).label;
+      if (k === 'status') return v === 'archived' ? '已停用' : '启用';
+      return v || '';
+    };
     if (!prev) {
       return FIELDS.filter(([k]) => cur[k]).map(([k, t]) => `<div class="diff-label">${t}</div>${k === 'reply' ? replyMessagesHtml(cur[k]) : `<div class="diff">${esc(show(k, cur[k]))}</div>`}`).join('');
     }
@@ -836,12 +856,14 @@
   // opts: { prefill, change_note, review_id, case_ids, hint, allowUnchanged }
   function openScriptEditor(script, opts) {
     opts = opts || {};
-    const d = Object.assign(script ? clone(script) : L.emptyScript(), pickContent(opts.prefill || {}));
+    const d = script ? { ...clone(script), camp: L.scriptCamp(script) } : L.emptyScript();
+    const currentContent = JSON.stringify(pickContent(d));
+    Object.assign(d, pickContent(opts.prefill));
     d.change_note = opts.change_note || '';
     d.change_review_id = opts.review_id || null;
     d.change_case_ids = uniq((opts.case_ids || []).map(Number));
     const start = JSON.stringify(pickContent(d));
-    const caseLabel = c => `#${c.id} ${L.RESULTS[c.result]} · ${c.seller}${c.scenes && c.scenes.length ? ' · ' + c.scenes.join('、') : ''}`;
+    const caseLabel = c => `#${c.id} ${L.RESULTS[c.result]} · ${L.CAMPS[c.camp] || '未归类'} · ${c.seller}${c.scenes && c.scenes.length ? ' · ' + c.scenes.join('、') : ''}`;
 
     return new Promise(resolve => {
       const m = openModal(`
@@ -851,6 +873,7 @@
           <div class="inline-fields">
             <div class="field"><label>阶段</label><input type="text" name="stage" list="se-stages" value="${esc(d.stage)}" placeholder="如：直播后追单"></div>
             <div class="field"><label>场景 / 客户异议 <b>*</b></label><input type="text" name="scene" list="se-scenes" value="${esc(d.scene)}" placeholder="如：嫌贵"></div>
+            <div class="field"><label for="se-camp">适用训练营</label><select id="se-camp" name="camp">${campOptions(d.camp)}</select></div>
             <div class="field"><label>适用渠道</label><select name="channel">${channelOptions(L.SCRIPT_CHANNELS, d.channel)}</select></div>
           </div>
           <div class="field"><label>客户常说（一行一句）</label><textarea name="customer_says" rows="2">${esc(d.customer_says)}</textarea></div>
@@ -864,7 +887,7 @@
             <div class="field"><label>在哪次复盘会上定的</label><select name="change_review_id"><option value="">（不关联）</option>
               ${S.reviews.map(r => `<option value="${r.id}" ${Number(d.change_review_id) === r.id ? 'selected' : ''}>复盘会 ${esc(L.weekLabel(r.week))}</option>`).join('')}</select></div>
             <div class="field" style="margin-bottom:0"><label>依据的案例</label><div class="chips" id="se-cases"></div>
-              <select id="se-case-add" style="margin-top:6px"><option value="">+ 关联一个案例</option>${S.cases.slice(0, 80).map(c => `<option value="${c.id}">${esc(caseLabel(c))}</option>`).join('')}</select></div>
+              <select id="se-case-add" style="margin-top:6px"></select></div>
           </div>
           <div id="se-err" style="margin-top:10px"></div>
           <div class="modal-actions"><button type="button" class="btn plain" data-close>取消</button><button type="submit" class="btn" id="se-save">${opts.allowUnchanged ? '确认采纳' : script ? `保存为 v${script.version + 1}` : '保存'}</button></div>
@@ -889,12 +912,16 @@
         d.change_review_id = form.change_review_id.value ? Number(form.change_review_id.value) : null;
       };
       const drawCases = () => {
+        const camp = form.camp.value;
+        const eligible = S.cases.filter(c => L.isCamp(c.camp) && (camp === 'general' || L.campMatches(c.camp, camp)));
+        $('#se-case-add', m.el).innerHTML = '<option value="">+ 关联一个案例</option>' + eligible.slice(0, 80).map(c => `<option value="${c.id}">${esc(caseLabel(c))}</option>`).join('');
         $('#se-cases', m.el).innerHTML = d.change_case_ids.length
           ? d.change_case_ids.map(id => { const c = caseById(id); return `<span class="chip-x">${esc(c ? caseLabel(c) : '#' + id)}<button type="button" data-rm="${id}">×</button></span>`; }).join('')
           : '<span class="faint">没有关联案例</span>';
         $$('[data-rm]', m.el).forEach(b => b.addEventListener('click', () => { d.change_case_ids = d.change_case_ids.filter(x => x !== +b.dataset.rm); drawCases(); }));
       };
       drawCases();
+      form.camp.addEventListener('change', drawCases);
       $('#se-case-add', m.el).addEventListener('change', e => {
         const id = Number(e.target.value);
         if (id && !d.change_case_ids.includes(id)) d.change_case_ids.push(id);
@@ -917,7 +944,7 @@
         collect();
         const errs = L.validateScript(d);
         if (errs.length) { $('#se-err', m.el).innerHTML = `<div class="note err">${errs.map(esc).join('<br>')}</div>`; return; }
-        if (script && JSON.stringify(pickContent(d)) === JSON.stringify(pickContent(script))) {
+        if (script && JSON.stringify(pickContent(d)) === currentContent) {
           if (opts.allowUnchanged) { m.close(); resolve(script); return; }
           $('#se-err', m.el).innerHTML = '<div class="note warn">内容没有变化</div>'; return;
         }
@@ -961,11 +988,26 @@
       <a class="back" href="#/library">← 话术库</a>
       <div class="page-head"><div><h1>导入话术文档</h1><p class="sub">把现有的话术文档整篇复制粘贴进来，AI 会按场景拆成一条条话术，导入前可以逐条检查和修改</p></div></div>
       <div class="card">
+        <div class="field"><label for="im-camp">整篇文档的训练营</label><select id="im-camp">${campOptions(S.libFilter?.camp || 'ai')}</select>
+          <div class="hint">更改此项会设置下方所有话术。拆分后可逐条调整，两个训练营都能用的话术选「通用」。</div></div>
         <textarea id="im-text" rows="12" placeholder="直接粘贴整篇文档（Word、飞书、语雀里全选复制即可）"></textarea>
         <div class="row" style="margin-top:10px"><button class="btn" id="im-go">AI 拆分</button><span class="hint" id="im-st">文档长的话会分段处理，每段大约要半分钟</span></div>
       </div>
       <div id="im-result"></div>`;
     $('#im-text').addEventListener('input', () => markDirty('import'));
+    const batchCamp = $('#im-camp');
+    batchCamp.addEventListener('change', () => {
+      if (!items.length) return;
+      items.forEach(it => { it.camp = batchCamp.value; });
+      markDirty('import');
+      drawItems();
+    });
+
+    function preview(rows) {
+      items = rows.map(row => ({ ...row, camp: batchCamp.value }));
+      importNotice = '';
+      drawItems();
+    }
 
     $('#im-go').addEventListener('click', () => withBusy($('#im-go'), '拆分中…', async () => {
       const text = $('#im-text').value.trim();
@@ -974,7 +1016,7 @@
       try {
         const j = JSON.parse(text);
         const arr = Array.isArray(j) ? j : j && j.items;
-        if (Array.isArray(arr)) { items = arr.map(L.normImportedScript).filter(s => s.scene && s.reply); return drawItems(); }
+        if (Array.isArray(arr)) return preview(arr.map(L.normImportedScript).filter(s => s.scene && s.reply));
       } catch (e) { /* 不是 JSON，交给 AI */ }
       const chunks = L.splitDoc(text, 3000);
       const results = new Array(chunks.length);
@@ -991,17 +1033,22 @@
         }
       };
       await Promise.all([worker(), worker(), worker()]);
-      items = results.filter(Boolean).flat();
-      st.textContent = failed.length ? `有 ${failed.length} 段失败：${failed[0].msg}（可以把失败的部分单独再粘贴一次）` : `拆分完成，共 ${items.length} 条`;
-      drawItems();
+      const rows = results.filter(Boolean).flat();
+      st.textContent = failed.length ? `有 ${failed.length} 段失败：${failed[0].msg}（可以把失败的部分单独再粘贴一次）` : `拆分完成，共 ${rows.length} 条`;
+      preview(rows);
     }));
 
     function drawItems() {
       if (!alive()) return;
       const box = $('#im-result');
       if (!items.length) { box.innerHTML = '<div class="card empty">没有拆出话术，检查一下粘贴的内容？</div>'; return; }
-      const exists = new Set(S.scripts.map(s => (s.stage + '|' + s.scene).trim()));
-      items.forEach(it => { it._dup = exists.has((it.stage + '|' + it.scene).trim()); if (it._on === undefined) it._on = !it._dup; });
+      const sceneKey = s => JSON.stringify([L.scriptCamp(s), (s.stage || '').trim() || '其他', (s.scene || '').trim()]);
+      const exists = new Set(S.scripts.map(sceneKey));
+      const checkDuplicate = it => {
+        it._dup = exists.has(sceneKey(it));
+        if (!it._manuallySelected) it._on = !it._dup;
+      };
+      items.forEach(checkDuplicate);
       box.innerHTML = `<div class="card" style="margin-top:14px">
         ${importNotice ? `<div class="note warn" style="margin-bottom:12px">${esc(importNotice)}</div>` : ''}
         <div class="row between"><h3 style="margin:0">拆出 ${items.length} 条话术 <small>检查一下阶段和场景名，话术内容可以直接改</small></h3>
@@ -1009,10 +1056,11 @@
         ${items.map((it, i) => `<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:12px" data-i="${i}">
           <div class="row">
             <input type="checkbox" data-k="_on" aria-label="导入这条话术" ${it._on ? 'checked' : ''}>
+            <label class="import-field"><span class="label">适用训练营</span><select data-k="camp" style="width:auto">${campOptions(it.camp)}</select></label>
             <label class="import-field"><span class="label">销售阶段</span><input type="text" data-k="stage" value="${esc(it.stage)}" list="im-stages" style="width:150px" placeholder="阶段"></label>
             <label class="import-field"><span class="label">场景 / 客户异议</span><input type="text" data-k="scene" value="${esc(it.scene)}" style="width:200px" placeholder="场景"></label>
             <label class="import-field"><span class="label">适用渠道</span><select data-k="channel" style="width:auto">${channelOptions(L.SCRIPT_CHANNELS, it.channel)}</select></label>
-            ${it._dup ? '<span class="tag gray">话术库里已有同名场景，默认不导入</span>' : ''}
+            <span class="tag gray" data-duplicate ${it._dup ? '' : 'hidden'}>该训练营的同一阶段已有同名场景</span>
           </div>
           <div class="grid2" style="margin-top:8px">
             <div><label class="label" for="im-reply-${i}">发送消息</label><textarea id="im-reply-${i}" data-k="reply" rows="4" aria-describedby="im-reply-hint-${i}">${esc(it.reply)}</textarea>
@@ -1031,18 +1079,25 @@
       });
       const count = () => { const n = items.filter(x => x._on).length; $('#im-save').textContent = `导入选中的 ${n} 条`; $('#im-save').disabled = !n; $('#im-all').checked = n === items.length; };
       count();
-      $$('[data-k]', box).forEach(el => el.addEventListener(el.type === 'checkbox' ? 'change' : 'input', () => {
-        const it = items[+el.closest('[data-i]').dataset.i];
+      $$('[data-k]', box).forEach(el => el.addEventListener(el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input', () => {
+        const row = el.closest('[data-i]');
+        const it = items[+row.dataset.i];
         it[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value;
+        if (el.dataset.k === '_on') it._manuallySelected = true;
+        if (['camp', 'stage', 'scene'].includes(el.dataset.k)) {
+          checkDuplicate(it);
+          $('[data-k="_on"]', row).checked = it._on;
+          $('[data-duplicate]', row).hidden = !it._dup;
+        }
         if (el.dataset.k === 'reply') {
-          $('[data-message-preview]', el.closest('[data-i]')).innerHTML = replyMessagesHtml(el.value);
+          $('[data-message-preview]', row).innerHTML = replyMessagesHtml(el.value);
           autosize(el);
         }
         markDirty('import');
         count();
       }));
       $$('textarea', box).forEach(autosize);
-      $('#im-all').addEventListener('change', e => { items.forEach(x => { x._on = e.target.checked; }); markDirty('import'); drawItems(); });
+      $('#im-all').addEventListener('change', e => { items.forEach(x => { x._on = e.target.checked; x._manuallySelected = true; }); markDirty('import'); drawItems(); });
       $('#im-save').addEventListener('click', () => withBusy($('#im-save'), '导入中…', async () => {
         if (importing) return;
         const todo = items.filter(x => x._on);
@@ -1050,7 +1105,7 @@
         if (bad.length) return toast(`有 ${bad.length} 条缺场景名或回复内容`, true);
         importing = true;
         markDirty('import');
-        const controls = $$('input, textarea, select, button', box).concat($('#im-go'), $('#im-text'));
+        const controls = $$('input, textarea, select, button', box).concat($('#im-go'), $('#im-text'), batchCamp);
         const disabled = controls.map(el => el.disabled);
         controls.forEach(el => { el.disabled = true; });
         try {
@@ -1085,18 +1140,16 @@
     if (typeof DB.listKnowledgeDocuments !== 'function') return;
     const select = $('#' + id), note = $('#' + id + '-note');
     if (!select) return;
-    select.addEventListener('change', () => { delete select.dataset.historyProject; S.knowledgeProject = select.value; });
+    select.addEventListener('change', () => { S.knowledgeProject = select.value; });
     try {
       const docs = await DB.listKnowledgeDocuments();
       if (!select.isConnected) return;
-      const projects = uniq(docs.map(d => d.project)).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+      const projects = uniq([L.CAMPS.ai, L.CAMPS.python, ...docs.map(d => d.project)]).sort((a, b) => a.localeCompare(b, 'zh-CN'));
       const selected = select.value;
-      const historical = selected && select.dataset.historyProject === selected && !projects.includes(selected);
       select.innerHTML = '<option value="">仅通用资料</option>' + projects.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('');
-      if (historical) select.add(new Option(selected + '（历史范围）', selected));
-      select.value = projects.includes(selected) || historical ? selected : '';
-      if (selected && !projects.includes(selected) && !historical) S.knowledgeProject = '';
-      note.innerHTML = (historical ? '当前列表没有历史记录中的训练营资料，调整前请确认资料范围。' : '选择训练营后，会同时检索该训练营和通用资料。未选具体渠道时，只参考通用渠道资料。') + '<a href="#/knowledge">管理知识库</a>';
+      select.value = projects.includes(selected) ? selected : '';
+      if (selected && !projects.includes(selected)) S.knowledgeProject = '';
+      note.innerHTML = '选择训练营后，会同时检索该训练营和通用资料。未选具体渠道时，只参考通用渠道资料。' + '<a href="#/knowledge">管理知识库</a>';
     } catch (e) {
       if (!select.isConnected) return;
       note.textContent = e.message + '。仍可使用话术库生成，结果中会说明资料是否读取成功。';
@@ -1183,9 +1236,12 @@
     catch (e) { if (alive()) app().innerHTML = `<a class="back" href="#/knowledge">← 知识库</a>${knowledgeErrorHtml(e)}`; return; }
     if (!alive()) return;
     if (!doc) return notFound('这份资料不存在');
-    app().innerHTML = `<a class="back" href="#/knowledge">← 知识库</a><div class="page-head"><div><h1>${id ? '编辑资料' : '添加资料'}</h1><p class="sub">每份资料保留完整正文，保存时自动分段。可用于多个训练营的资料，训练营名称留空即可。</p></div></div>
+    const camp = Object.keys(L.CAMPS).find(key => L.campProject(key) === doc.project);
+    const legacyProject = !camp && doc.project;
+    const selectedCamp = id || doc.project ? camp : '';
+    app().innerHTML = `<a class="back" href="#/knowledge">← 知识库</a><div class="page-head"><div><h1>${id ? '编辑资料' : '添加资料'}</h1><p class="sub">正文保存时会自动分段。只有两个训练营都适用的资料才选“通用”。</p></div></div>
       <form class="card" id="kd-form"><div class="field"><label for="kd-title">资料标题 <b>*</b></label><input id="kd-title" type="text" maxlength="200" required placeholder="例如 Python 训练营课程详情和答疑服务" value="${esc(doc.title)}"></div>
-        <div class="grid2"><div class="field"><label for="kd-project">训练营名称</label><input id="kd-project" type="text" maxlength="100" placeholder="留空表示通用资料" list="kd-projects" value="${esc(doc.project)}"><datalist id="kd-projects"></datalist><p class="hint">同一个训练营使用相同名称；不同期次政策有差异时，可把期次写进名称。</p></div>
+        <div class="grid2"><div class="field"><label for="kd-project">适用训练营 <b>*</b></label><select id="kd-project" required><option value="" disabled ${!selectedCamp && !legacyProject ? 'selected' : ''}>请选择训练营</option>${campOptions(selectedCamp)}${legacyProject ? `<option value="legacy" selected>${esc(doc.project)}（原分类）</option>` : ''}</select></div>
           <div class="field"><label for="kd-kind">资料类型</label><select id="kd-kind">${Object.entries(KNOWLEDGE_KINDS).map(([k, v]) => `<option value="${k}" ${doc.kind === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>
         <div class="grid2"><div class="field"><label for="kd-channel">适用渠道</label><select id="kd-channel">${channelOptions(L.SCRIPT_CHANNELS, doc.channel)}</select></div><div class="field"><label for="kd-status">使用状态</label><select id="kd-status"><option value="active" ${doc.status === 'active' ? 'selected' : ''}>启用，生成时可参考</option><option value="archived" ${doc.status === 'archived' ? 'selected' : ''}>停用，不再用于新生成</option></select></div></div>
         <div class="field"><label for="kd-source">来源 / 有效期说明</label><input id="kd-source" type="text" maxlength="1000" value="${esc(doc.source_note)}" placeholder="例如 10 月课程详情页，优惠仅适用于本期"></div>
@@ -1193,15 +1249,12 @@
         <div id="kd-error"></div><div class="row"><span class="spacer"></span><a class="btn plain" href="#/knowledge">取消</a><button type="submit" class="btn" id="kd-save">保存资料</button></div></form>`;
     const form = $('#kd-form'), content = $('#kd-content');
     content.value = doc.content;
-    const read = () => ({ ...doc, title: $('#kd-title').value.trim(), project: $('#kd-project').value.trim(), kind: $('#kd-kind').value, channel: $('#kd-channel').value, status: $('#kd-status').value, source_note: $('#kd-source').value.trim(), content: content.value });
+    const read = () => ({ ...doc, title: $('#kd-title').value.trim(), project: $('#kd-project').value === 'legacy' ? doc.project : L.campProject($('#kd-project').value), kind: $('#kd-kind').value, channel: $('#kd-channel').value, status: $('#kd-status').value, source_note: $('#kd-source').value.trim(), content: content.value });
     const initial = JSON.stringify(read());
     const count = () => { $('#kd-count').textContent = `${content.value.length.toLocaleString()} / 200,000 字`; };
     count();
     form.addEventListener('input', () => { markDirty('knowledge'); count(); });
     form.addEventListener('change', () => markDirty('knowledge'));
-    DB.listKnowledgeDocuments().then(docs => {
-      if (alive()) $('#kd-projects').innerHTML = uniq(docs.map(d => d.project)).map(p => `<option value="${esc(p)}">`).join('');
-    }).catch(() => {});
     form.addEventListener('submit', e => {
       e.preventDefault();
       const data = read();
@@ -1238,7 +1291,7 @@
 课程价格、服务安排和直播逐字稿可以分别放进知识库。`;
     app().innerHTML = `
       <a class="back" href="#/library">← 话术库</a>
-      <div class="page-head"><div><h1>给 AI 的指引</h1><p class="sub">填写团队统一的销售原则和禁忌。这段内容每次都会提供给 AI，建议保持简短；课程详情和直播长文请放进 <a href="#/knowledge">知识库</a>，按问题选取片段。</p></div></div>
+      <div class="page-head"><div><h1>给 AI 的指引</h1><p class="sub">此处保留 AI 编程训练营的销售指引。爬虫营和两个营共用的指引可按适用训练营添加到 <a href="#/knowledge">知识库</a>，按问题选取片段。</p></div></div>
       <div class="card">
         <textarea id="bg" rows="18" placeholder="${esc(PLACEHOLDER)}">${esc(S.bg)}</textarea>
         <div class="row" style="margin-top:10px"><span class="hint">只保存在数据库里，代码仓库里不会有这些内容</span><span class="spacer"></span><button class="btn" id="bg-save">保存</button></div>
@@ -1265,10 +1318,15 @@
   // ======================================================================
   const caseCustomerHtml = c => c.customer_nickname
     ? `<span style="overflow-wrap:anywhere">客户昵称：${esc(c.customer_nickname)}</span>` : '';
+  const caseCampTag = c => `<span class="tag gray">${esc(L.CAMPS[c.camp] || '未归类')}</span>`;
+  const matchesCaseFilter = (c, filter) => !filter || (c.camp || 'unclassified') === filter;
+  const caseCampFilterOptions = value => `<option value="">全部训练营</option>${campOptions(value)}<option value="unclassified" ${value === 'unclassified' ? 'selected' : ''}>未归类</option>`;
+  const chooseScriptCamp = message => choiceBox('这条话术适用于哪个训练营？', message,
+    Object.entries(L.CAMPS).map(([value, label]) => ({ value, label, cls: 'plain' })).concat({ value: null, label: '取消', cls: 'plain' }));
 
   function caseCard(c) {
     return `<a class="case-card ${c.result}" href="#/case/${c.id}">
-      <div class="case-meta">${resultBadge(c.result)}<b>${esc(c.seller)}</b>${caseCustomerHtml(c)}${chTag(c.channel)}${c.cohort ? `<span>${esc(c.cohort)}</span>` : ''}<span>${esc(L.fmtDateCN(c.case_date))}</span>
+      <div class="case-meta">${resultBadge(c.result)}<b>${esc(c.seller)}</b>${caseCustomerHtml(c)}${caseCampTag(c)}${chTag(c.channel)}${c.cohort ? `<span>${esc(c.cohort)}</span>` : ''}<span>${esc(L.fmtDateCN(c.case_date))}</span>
         ${(c.scenes || []).map(s => `<span class="tag gray">${esc(s)}</span>`).join('')}<span class="spacer"></span>${statusBadge(c.review_status)}</div>
       ${c.stuck_point ? `<div class="case-point">${esc(c.stuck_point)}</div>` : ''}
     </a>`;
@@ -1283,6 +1341,7 @@
       <div class="page-head"><div><h1>案例</h1><p class="sub">销售每周提交成交和流失的案例，复盘会上一起过</p></div><a class="btn" href="#/case/new">+ 提交案例</a></div>
       <div class="toolbar">
         <input type="search" id="cf-nickname" aria-label="按客户昵称搜索" placeholder="按客户昵称搜索" value="${esc(f.nickname)}">
+        <select id="cf-camp" aria-label="筛选案例训练营" style="width:auto">${caseCampFilterOptions(f.camp)}</select>
         <select id="cf-week" style="width:auto">${opt('', '全部周', f.week)}${weeks.map(w => opt(w, L.weekLabel(w), f.week)).join('')}</select>
         <div class="chips" id="cf-result">${[['', '全部'], ['won', '成交'], ['lost', '流失']].map(([k, t]) => `<button class="chip ${f.result === k ? 'on' : ''}" data-r="${k}">${t}</button>`).join('')}</div>
         <select id="cf-ch" style="width:auto">${opt('', '全部渠道', f.ch)}${L.CASE_CHANNELS.map(k => opt(k, L.CHANNELS[k].label, f.ch)).join('')}</select>
@@ -1292,7 +1351,7 @@
       <div id="cf-body"></div>`;
     const draw = () => {
       const nickname = f.nickname.trim().toLowerCase();
-      const list = S.cases.filter(c => (!f.week || c.review_week === f.week) && (!f.result || c.result === f.result)
+      const list = S.cases.filter(c => matchesCaseFilter(c, f.camp) && (!f.week || c.review_week === f.week) && (!f.result || c.result === f.result)
         && (!nickname || (c.customer_nickname || '').toLowerCase().includes(nickname))
         && (!f.ch || c.channel === f.ch) && (!f.seller || c.seller === f.seller) && (!f.status || c.review_status === f.status));
       const body = $('#cf-body');
@@ -1313,6 +1372,7 @@
     draw();
     $('#cf-nickname').addEventListener('input', e => { f.nickname = e.target.value; draw(); });
     const bind = (id, key) => $(id).addEventListener('change', e => { f[key] = e.target.value; draw(); });
+    bind('#cf-camp', 'camp');
     bind('#cf-week', 'week'); bind('#cf-ch', 'ch'); bind('#cf-seller', 'seller'); bind('#cf-status', 'status');
     $$('#cf-result [data-r]').forEach(b => b.addEventListener('click', () => {
       f.result = b.dataset.r;
@@ -1328,7 +1388,7 @@
   }
 
   // AI 分析结果；withActions 时每条建议带「据此改话术」按钮
-  function analysisHtml(a, withActions, withConfirmation) {
+  function analysisHtml(a, withActions, canConfirmScript) {
     if (!a) return '';
     const list = arr => (arr && arr.length ? `<ul>${arr.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<span class="faint">无</span>');
     return `<div class="analysis">
@@ -1338,7 +1398,7 @@
       ${a.key_moment ? `<h4>关键转折</h4><div>${esc(a.key_moment)}</div>` : ''}
       <h4>做得好的</h4>${list(a.highlights)}
       <h4>可以改进的</h4>${list(a.problems)}
-      ${(a.used_script_candidates || []).length ? `<h4>可能用到的话术（AI 待确认）</h4><div class="faint">核对聊天和当时版本，手动确认后才计入实际使用。</div><ul>${a.used_script_candidates.map(x => `<li>${scriptRef(x.script_id)}${x.evidence ? ` · 对话依据：${esc(x.evidence)}` : ''}${withConfirmation && scriptById(x.script_id) ? ` <button type="button" class="linkbtn" data-use-candidate="${esc(x.script_id)}">核对使用版本</button>` : ''}</li>`).join('')}</ul>` : ''}
+      ${(a.used_script_candidates || []).length ? `<h4>可能用到的话术（AI 待确认）</h4><div class="faint">核对聊天和当时版本，手动确认后才计入实际使用。</div><ul>${a.used_script_candidates.map(x => `<li>${scriptRef(x.script_id)}${x.evidence ? ` · 对话依据：${esc(x.evidence)}` : ''}${canConfirmScript && canConfirmScript(scriptById(x.script_id)) ? ` <button type="button" class="linkbtn" data-use-candidate="${esc(x.script_id)}">核对使用版本</button>` : ''}</li>`).join('')}</ul>` : ''}
       ${(a.recommended_script_ids || []).length ? `<h4>下次建议使用</h4><div>${a.recommended_script_ids.map(id => scriptRef(id)).join('、')}</div><div class="faint">建议不计入本次实际使用。</div>` : ''}
       ${(a.script_ids || []).length ? `<h4>旧版 AI 关联（待核对）</h4><div>${a.script_ids.map(id => scriptRef(id)).join('、')}</div><div class="faint">旧版分析混合了实际使用与建议，请在编辑案例时核对已有的话术记录。</div>` : ''}
       ${a.suggestions && a.suggestions.length ? `<h4>话术建议</h4><ul>${a.suggestions.map((s, i) => `<li>
@@ -1353,10 +1413,14 @@
   // 根据一个案例去改话术：先选改哪条，再打开编辑器
   async function fixScriptFromCase(c, extra) {
     extra = extra || {};
+    if (!L.isCamp(c.camp)) return toast('请先编辑案例，补选训练营后再改话术', true);
+    // 修改会影响使用这条话术的所有人。营内案例默认只改本营话术。
+    const canEdit = s => s && s.status !== 'archived' && L.scriptCamp(s) === c.camp;
     const cands = uniq((c.script_refs || []).map(r => Number(r.id))
       .concat(S.scripts.filter(s => s.status !== 'archived' && (c.scenes || []).includes(s.scene)).map(s => s.id)))
-      .map(scriptById).filter(Boolean);
-    let target = extra.script_id ? scriptById(extra.script_id) : undefined;
+      .map(scriptById).filter(canEdit);
+    let target = scriptById(extra.script_id);
+    if (!canEdit(target)) target = undefined;
     if (target === undefined) {
       const pick = await choiceBox('改哪条话术？', cands.length ? '这个案例相关的话术：' : '这个案例还没关联话术，可以新增一条。',
         cands.map(s => ({ label: `「${s.scene}」v${s.version}`, value: s.id, cls: 'plain' }))
@@ -1365,7 +1429,7 @@
       target = pick === 'new' ? null : scriptById(pick);
     }
     return openScriptEditor(target || null, {
-      prefill: target ? {} : { stage: extra.stage || '', scene: extra.scene || (c.scenes || [])[0] || '' },
+      prefill: target ? {} : { camp: c.camp, stage: extra.stage || '', scene: extra.scene || (c.scenes || [])[0] || '' },
       change_note: extra.change_note || '',
       hint: extra.hint || '',
       review_id: extra.review_id || (reviewByWeek(c.review_week) || {}).id || null,
@@ -1405,7 +1469,7 @@
     app().innerHTML = `
       <a class="back" href="#/cases">← 案例</a>
       <div class="page-head">
-        <div class="case-meta" style="font-size:14px">${resultBadge(c.result)}<span>案例 #${c.id}</span><b>${esc(c.seller)}</b>${caseCustomerHtml(c)}${chTag(c.channel)}${c.cohort ? `<span>${esc(c.cohort)}</span>` : ''}
+        <div class="case-meta" style="font-size:14px">${resultBadge(c.result)}<span>案例 #${c.id}</span><b>${esc(c.seller)}</b>${caseCustomerHtml(c)}${caseCampTag(c)}${chTag(c.channel)}${c.cohort ? `<span>${esc(c.cohort)}</span>` : ''}
           <span>${esc(L.fmtDateCN(c.case_date))}</span><a href="#/review/${c.review_week}">归入 ${esc(L.weekLabel(c.review_week))} 的复盘会</a>${statusBadge(c.review_status)}</div>
         <div class="row"><button class="btn danger sm" id="cs-del">删除</button><a class="btn sm" href="#/case/${c.id}/edit">编辑</a></div>
       </div>
@@ -1474,6 +1538,8 @@
             <label class="lost"><input type="radio" name="result" value="lost">流失</label></div></div>
           <div class="inline-fields">
             <div class="field"><label>销售 <b>*</b></label><input type="text" name="seller" list="ce-sellers" value="${esc(d.seller)}"></div>
+            <div class="field"><label for="ce-camp">案例所属训练营 ${orig && !d.camp ? '' : '<b>*</b>'}</label><select id="ce-camp" name="camp" ${orig && !d.camp ? '' : 'required'}>
+              <option value="" ${!d.camp ? 'selected' : ''} ${d.camp || !orig ? 'disabled' : ''}>${orig && !d.camp ? '未归类（历史案例）' : '请选择训练营'}</option>${campOptions(d.camp)}</select></div>
             <div class="field"><label>渠道</label><select name="channel">${channelOptions(L.CASE_CHANNELS, d.channel)}</select></div>
             <div class="field"><label>期次</label><input type="text" name="cohort" list="ce-cohorts" value="${esc(d.cohort)}" placeholder="如：10月第2期"></div>
             <div class="field"><label>日期 <b>*</b></label><input type="date" name="case_date" value="${esc(d.case_date)}"></div>
@@ -1509,15 +1575,13 @@
           <h3>复盘</h3>
           <div class="field"><label id="ce-sp-label"></label><textarea name="stuck_point" rows="3">${esc(d.stuck_point)}</textarea></div>
           <div class="field"><label>我自己的复盘（做得好的 / 下次想改的）</label><textarea name="self_review" rows="3">${esc(d.self_review)}</textarea></div>
-          ${knowledgeScopeHtml('ce-knowledge')}
           <div class="row"><button type="button" class="btn ghost" id="ce-ai">AI 分析这个案例</button><span class="hint">自动标出场景，列出待确认的话术和改进建议</span></div>
           <div id="ce-analysis" style="margin-top:12px"></div>
           <div class="field" style="margin-top:14px"><label>涉及场景</label><div class="chips" id="ce-scenes"></div>
             <input type="text" id="ce-scene-in" list="ce-scene-list" placeholder="输入场景后按回车，如：嫌贵" style="margin-top:6px;max-width:320px"></div>
           <div class="field" style="margin-bottom:0"><label>实际用到的话术</label><div class="hint">只记录聊天中实际使用的话术；请选当时版本，不确定可选「版本未知」。</div><div class="chips" id="ce-refs"></div>
             <div id="ce-refs-note"></div>
-            <select id="ce-ref-add" style="margin-top:6px;max-width:420px"><option value="">+ 从话术库里选，或重新核对版本</option>
-              ${S.scripts.map(s => `<option value="${s.id}">${esc((s.stage || '其他') + ' · ' + s.scene)}${s.status === 'archived' ? '（已停用）' : ''}</option>`).join('')}</select>
+            <select id="ce-ref-add" aria-label="关联实际用到的话术" style="margin-top:6px;max-width:420px"></select>
             <div id="ce-ref-picker" hidden style="margin-top:8px">
               <div class="row"><select id="ce-ref-version" style="width:auto"></select><button type="button" class="btn plain sm" id="ce-ref-confirm" disabled>确认实际使用</button></div>
               <div class="hint" id="ce-ref-status"></div><div class="faint" id="ce-ref-preview" style="margin-top:8px"></div>
@@ -1532,7 +1596,8 @@
       <datalist id="ce-scene-list">${allScenes().map(s => `<option value="${esc(s)}">`).join('')}</datalist>`;
 
     const form = $('#ce');
-    bindKnowledgeScope('ce-knowledge');
+    let campRevision = 0;
+    const canUseScript = s => s && L.campMatches(L.scriptCamp(s), d.camp);
     const dirty = () => markDirty('case');
     form.addEventListener('input', dirty);
 
@@ -1619,9 +1684,10 @@
       if (!form.isConnected) return;
       $('#ce-thumbs').innerHTML = images.map((u, i) => `<figure><img src="${u}" alt="截图 ${i + 1}"><button type="button" data-rm="${i}" ${recognizingImages ? 'disabled' : ''}>×</button></figure>`).join('');
       $$('#ce-thumbs [data-rm]').forEach(b => b.addEventListener('click', () => { images.splice(+b.dataset.rm, 1); drawThumbs(); }));
-      $('#ce-ocr').disabled = recognizingImages || !images.length;
-      $('#ce-ocr-st').textContent = images.length ? `${images.length} 张（长截图会自动切开）` : '';
+      $('#ce-ocr').disabled = recognizingImages || !images.length || !L.isCamp(d.camp);
+      $('#ce-ocr-st').textContent = !L.isCamp(d.camp) ? '请先选择案例所属训练营' : images.length ? `${images.length} 张（长截图会自动切开）` : '';
     };
+    drawThumbs();
     const addFiles = async files => {
       if (!files.length) return;
       try {
@@ -1645,6 +1711,7 @@
     };
     document.addEventListener('paste', onPaste);
     $('#ce-ocr').addEventListener('click', async e => {
+      if (!L.isCamp(d.camp)) return toast('请先选择案例所属训练营', true);
       const button = e.currentTarget;
       const batch = images.slice();
       recognizingImages = true;
@@ -1689,6 +1756,9 @@
       $$('#ce-refs [data-i]').forEach(b => b.addEventListener('click', () => { d.script_refs.splice(+b.dataset.i, 1); dirty(); drawRefs(); }));
       $('#ce-refs-note').innerHTML = d.script_refs.some(r => !r.confirmed)
         ? '<div class="hint">有旧版关联尚未核对：已保留在原有统计中，可能包含当时 AI 的建议。请重新选择并确认真实使用版本，没用过的请移除。</div>' : '';
+      if (d.camp && d.script_refs.some(r => scriptById(r.id) && !canUseScript(scriptById(r.id)))) {
+        $('#ce-refs-note').innerHTML += '<div class="hint">部分历史关联的话术属于其他训练营，请核对后移除。</div>';
+      }
     };
     drawRefs();
     let refRequest = 0, refVersions = [];
@@ -1700,7 +1770,8 @@
     };
     const selectRef = async id => {
       const request = ++refRequest;
-      const s = scriptById(id);
+      const candidate = scriptById(id);
+      const s = canUseScript(candidate) ? candidate : null;
       $('#ce-ref-add').value = s ? String(s.id) : '';
       $('#ce-ref-picker').hidden = !s;
       refVersions = [];
@@ -1711,17 +1782,24 @@
       let history = [], error;
       try { history = await DB.listScriptVersions(s.id); } catch (e) { error = e; }
       if (!document.body.contains(form) || request !== refRequest) return;
-      refVersions = [{ version: s.version, snapshot: s }].concat(history.filter(v => Number(v.version) !== Number(s.version)));
+      refVersions = [{ version: s.version, snapshot: s }].concat(history.filter(v => Number(v.version) !== Number(s.version) && canUseScript(v.snapshot)));
       $('#ce-ref-version').innerHTML = '<option value="">请选择当时使用的版本</option><option value="unknown">版本未知</option>'
         + refVersions.map(v => `<option value="${Number(v.version)}">v${Number(v.version)}${Number(v.version) === Number(s.version) ? '（当前版本）' : '（历史版本）'}${v.changed_at ? ' · ' + esc(L.fmtDateCN(v.changed_at)) : ''}</option>`).join('');
       $('#ce-ref-status').textContent = error ? '历史版本读取失败，可重新选择话术重试，或确认版本未知。' : '确认已实际使用后再添加；再次选择已有话术可以修正版本。';
       drawRefPreview();
     };
+    const drawRefOptions = () => {
+      const select = $('#ce-ref-add');
+      select.disabled = !L.isCamp(d.camp);
+      select.innerHTML = `<option value="">${select.disabled ? '先选择案例所属训练营' : '+ 从话术库里选，或重新核对版本'}</option>`
+        + S.scripts.filter(canUseScript).map(s => `<option value="${s.id}">${esc(L.CAMPS[L.scriptCamp(s)] + ' · ' + (s.stage || '其他') + ' · ' + s.scene)}${s.status === 'archived' ? '（已停用）' : ''}</option>`).join('');
+    };
+    drawRefOptions();
     $('#ce-ref-add').addEventListener('change', e => selectRef(Number(e.target.value)));
     $('#ce-ref-version').addEventListener('change', drawRefPreview);
     $('#ce-ref-confirm').addEventListener('click', () => {
       const s = scriptById($('#ce-ref-add').value), value = $('#ce-ref-version').value;
-      if (!s || !value || (value !== 'unknown' && !refVersions.some(v => Number(v.version) === Number(value)))) return;
+      if (!canUseScript(s) || !value || (value !== 'unknown' && !refVersions.some(v => Number(v.version) === Number(value)))) return;
       const ref = { id: s.id, version: value === 'unknown' ? null : Number(value), confirmed: true };
       const index = d.script_refs.findIndex(r => Number(r.id) === s.id);
       if (index >= 0) d.script_refs[index] = ref; else d.script_refs.push(ref);
@@ -1738,16 +1816,37 @@
 
     // AI 分析
     const drawAnalysis = () => {
-      $('#ce-analysis').innerHTML = d.ai_analysis ? `<div class="card" style="background:var(--bg);border:none">${analysisHtml(d.ai_analysis, false, true)}</div>` : '';
+      $('#ce-analysis').innerHTML = d.ai_analysis ? `<div class="card" style="background:var(--bg);border:none">${analysisHtml(d.ai_analysis, false, canUseScript)}</div>` : '';
       $$('#ce-analysis [data-use-candidate]').forEach(b => b.addEventListener('click', () => selectRef(Number(b.dataset.useCandidate))));
     };
     drawAnalysis();
+    form.camp.addEventListener('change', async () => {
+      const next = form.camp.value;
+      if (next === d.camp) return;
+      const conflicts = d.script_refs.filter(r => {
+        const s = scriptById(r.id);
+        return s && !L.campMatches(L.scriptCamp(s), next);
+      });
+      if (conflicts.length || d.ai_analysis) {
+        const changes = [conflicts.length && `移除 ${conflicts.length} 条不适用的话术关联`, d.ai_analysis && '清除旧的 AI 分析'].filter(Boolean);
+        if (!(await confirmBox('切换案例所属训练营？', `将${changes.join('，并')}。保存案例后生效。`, '确认切换'))) {
+          form.camp.value = d.camp || ''; return;
+        }
+      }
+      d.camp = next || null;
+      campRevision++;
+      d.script_refs = d.script_refs.filter(r => !conflicts.includes(r));
+      d.ai_analysis = null;
+      selectRef(null); drawRefOptions(); drawRefs(); drawAnalysis(); drawThumbs(); dirty();
+    });
     $('#ce-ai').addEventListener('click', () => withBusy($('#ce-ai'), '分析中…', async () => {
       collect();
+      if (!L.isCamp(d.camp)) return toast('请先选择案例所属训练营', true);
       if (!d.dialogue.length && !d.stuck_point) return toast('先填聊天记录或者关键节点', true);
       try {
-        const a = await AI.analyzeCase(d, S.scripts, S.bg, $('#ce-knowledge').value);
-        if (!document.body.contains(form)) return;
+        const revision = campRevision;
+        const a = await AI.analyzeCase(clone(d), S.scripts, S.bg, L.campProject(d.camp));
+        if (!document.body.contains(form) || revision !== campRevision) return;
         d.ai_analysis = a;
         d.scenes = uniq(d.scenes.concat(a.scenes));
         dirty();
@@ -1762,6 +1861,7 @@
       withBusy($('#ce-save'), '保存中…', async () => {
         collect();
         const errs = L.validateCase(d);
+        if ((!orig || orig.camp) && !L.isCamp(d.camp) && !errs.some(err => err.includes('训练营'))) errs.push('请选择案例所属训练营');
         if (errs.length) { $('#ce-err').innerHTML = `<div class="note err">${errs.map(esc).join('<br>')}</div>`; return; }
         $('#ce-err').innerHTML = '';
         try {
@@ -1834,6 +1934,10 @@
     }
     const weeks = uniq(S.cases.map(c => c.review_week).concat(S.reviews.map(r => r.week), thisWeek, week)).sort().reverse();
     const cases = () => S.cases.filter(c => c.review_week === week);
+    const weekCamp = () => {
+      const list = cases(), first = list[0] && list[0].camp;
+      return L.isCamp(first) && list.every(c => c.camp === first) ? first : 'all';
+    };
     const won = cases().filter(c => c.result === 'won').length;
     const prevReview = S.reviews.filter(r => r.week < week).sort((a, b) => (a.week < b.week ? 1 : -1))[0];
 
@@ -1854,13 +1958,12 @@
         <div class="stat"><div class="v" id="rv-stat-bad">–</div><div class="k">话术助手被标「不好用」</div></div>
       </div>
       ${prevReview && (prevReview.todos || []).length ? `<div class="card" id="rv-prev-todos"></div>` : ''}
-      <section class="section"><h2>① 会前 AI 分析 <small>先看整体，再逐个过案例</small></h2>${knowledgeScopeHtml('rv-knowledge')}<p class="hint" style="margin-bottom:12px">本周有多个训练营时，选择通用资料，或确认所选训练营资料适用于本次讨论。</p><div id="rv-brief"></div></section>
-      <section class="section"><h2>② 逐个过案例 <small>同一场景下，成交和流失放在一起对比</small></h2><div id="rv-cases"></div></section>
+      <section class="section"><h2>① 会前 AI 分析 <small>分析全周案例</small></h2><p id="rv-brief-scope" class="hint" style="margin-bottom:12px"></p><div id="rv-brief"></div></section>
+      <section class="section"><h2>② 逐个过案例 <small>同一场景下，成交和流失放在一起对比</small></h2><div class="toolbar"><label for="rv-case-camp">按训练营查看案例</label><select id="rv-case-camp" style="width:auto">${caseCampFilterOptions('')}</select></div><div id="rv-cases"></div></section>
       <section class="section"><h2>③ 话术助手里「不好用」的提问 <small>通常说明话术库缺了什么</small></h2><div id="rv-bad"><span class="muted">加载中…</span></div></section>
       <section class="section"><h2>④ 这次复盘改了哪些话术</h2><div id="rv-changes"><span class="muted">加载中…</span></div></section>
       <section class="section"><h2>⑤ 复盘总结和待办 <small>待办会在下次复盘会开头检查</small></h2><div id="rv-summary"></div></section>`;
 
-    bindKnowledgeScope('rv-knowledge');
     $('#rv-week').addEventListener('change', e => { location.hash = '#/review/' + e.target.value; });
     $('#rv-prev').addEventListener('click', () => { location.hash = '#/review/' + L.addDays(week, -7); });
     $('#rv-next').addEventListener('click', () => { location.hash = '#/review/' + L.addDays(week, 7); });
@@ -1869,6 +1972,9 @@
     const stats = () => {
       const cs = cases();
       $('#rv-stat-disc').textContent = `${cs.filter(c => c.review_status !== 'pending').length}/${cs.length}`;
+      const camp = weekCamp();
+      $('#rv-brief-scope').textContent = camp === 'all' || camp === 'general'
+        ? '本周分析只参考通用话术和通用资料。' : `本周分析参考${L.CAMPS[camp]}和通用的话术、资料。`;
     };
     stats();
 
@@ -1928,7 +2034,8 @@
         if (b && !(await confirmBox('重新生成会前分析？', '现有的分析和建议的处理状态会被替换（已经改过的话术不受影响）。', '重新生成'))) return;
         await withBusy($('#rv-gen'), '分析中，大约要半分钟…', async () => {
           try {
-            const brief = await AI.reviewBrief({ cases: cases(), scripts: S.scripts, badLogs, bg: S.bg, knowledgeProject: $('#rv-knowledge').value });
+            const camp = weekCamp();
+            const brief = await AI.reviewBrief({ camp, cases: cases(), scripts: S.scripts, badLogs, bg: S.bg, knowledgeProject: L.campProject(camp) });
             await updateReview(week, r => { r.ai_brief = brief; });
             drawBrief();
           } catch (e) { showErr(e); }
@@ -1948,6 +2055,8 @@
         ${p.applied_script_id ? '<div class="hint">此前采纳的话术仍保留在话术库；重新讨论后再次采纳会修改同一条话术。需要恢复内容时，可在话术详情中恢复历史版本。</div>' : ''}
         ${p.problem ? `<div class="muted" style="margin:6px 0">${esc(p.problem)}</div>` : ''}
         ${p.target_note ? `<div class="note warn">${esc(p.target_note)}</div>` : ''}
+        ${p.camp_note ? `<div class="hint">${esc(p.camp_note)}</div>` : ''}
+        ${L.isCamp(p.camp) ? `<div class="hint">话术归属：${esc(L.CAMPS[p.camp])}</div>` : ''}
         ${blocked ? '<div class="note warn">建议正文含有内部说明或待核实内容，请重新生成会前分析后再采纳。</div>' : `<div class="message-preview"><div class="label">建议的发送消息</div>${replyMessagesHtml(prepared.text)}</div>`}
         ${salesInternalHtml(prepared.internal_notes, blocked ? `<details class="original-reply"><summary>查看需要整理的原稿</summary><div class="pre">${esc(p.new_reply)}</div></details>` : '')}
         ${knowledgeCitationsHtml(p, review() && review().ai_brief && review().ai_brief.context_used)}
@@ -1967,9 +2076,9 @@
       } catch (e) { showErr(e); return false; }
     };
     const applyingProposals = new Set();
-    const chooseProposalTarget = p => new Promise(resolve => {
-      const m = openModal(`<h2>先确认修改目标</h2><p class="note warn">${esc(p.target_note)}</p>
-        <div class="field" style="margin-top:12px"><label for="proposal-target">要修改的话术</label><select id="proposal-target"><option value="">请选择</option><option value="new">明确新增一条话术</option>${S.scripts.filter(s => s.status !== 'archived').map(s => `<option value="${s.id}">${esc(s.scene)} · ${esc((L.CHANNELS[s.channel] || L.CHANNELS.all).label)} · v${s.version}</option>`).join('')}</select></div>
+    const chooseProposalTarget = (p, camp) => new Promise(resolve => {
+      const m = openModal(`<h2>先确认修改目标</h2><p class="note warn">${esc(p.target_note || '原先建议的话术不适用于所选训练营，请重新选择。')}</p>
+        <div class="field" style="margin-top:12px"><label for="proposal-target">${esc(L.CAMPS[camp])}的话术</label><select id="proposal-target"><option value="">请选择</option><option value="new">明确新增一条话术</option>${S.scripts.filter(s => s.status !== 'archived' && L.scriptCamp(s) === camp).map(s => `<option value="${s.id}">${esc(s.scene)} · ${esc((L.CHANNELS[s.channel] || L.CHANNELS.all).label)} · v${s.version}</option>`).join('')}</select></div>
         <div class="modal-actions"><button type="button" class="btn plain" data-close>取消</button><button type="button" class="btn" id="proposal-confirm" disabled>确认目标，继续编辑</button></div>`, {
         small: true, onCancel: () => { m.close(); resolve(null); },
       });
@@ -1987,8 +2096,13 @@
       applyingProposals.add(key);
       try {
         let s = W.proposalTarget(p, S.scripts);
-        if (p.target_note && !p.applied_script_id) {
-          const target = await chooseProposalTarget(p);
+        // 重试已落库的建议沿用原话术。新采纳的混合周和旧简报必须由销售核对归属。
+        let camp = p.applied_script_id ? L.scriptCamp(s) : b.camp === weekCamp() && L.isCamp(b.camp) ? b.camp : null;
+        if (!camp) camp = await chooseScriptCamp('这份会前分析涉及多个训练营或有未归类的资料。请核对建议中的课程和服务细节，再选择话术归属。');
+        if (!camp) return;
+        const needsTarget = !p.applied_script_id && (p.target_note || (s && (s.status === 'archived' || L.scriptCamp(s) !== camp)));
+        if (needsTarget) {
+          const target = await chooseProposalTarget(p, camp);
           if (!target) return;
           s = target === 'new' ? null : scriptById(Number(target));
           if (target !== 'new' && !s) throw DB.makeError('not_found', '所选话术已不存在，请重新选择');
@@ -1996,18 +2110,21 @@
         const r = await ensureReview(week);
         const saved = await openScriptEditor(s, {
           prefill: prepareAiScriptPrefill({
-            stage: p.stage || (s ? s.stage : ''), scene: s ? s.scene : p.scene,
+            camp: s ? L.scriptCamp(s) : camp, stage: p.stage || (s ? s.stage : ''), scene: s ? s.scene : p.scene,
             customer_says: p.new_customer_says || (s ? s.customer_says : ''), reply: p.new_reply,
             tips: p.new_tips || (s ? s.tips : ''), internal_notes: p.internal_notes,
           }),
           change_note: [p.problem, p.reason].filter(Boolean).join('\n'),
           hint: p.target_note ? (s ? '已选择修改「' + s.scene + '」，请核对内容后保存。' : '已选择新增话术，请核对内容后保存。') : 'AI 建议的版本已经填好，可以按会上讨论的结果再改。',
           allowUnchanged: !!p.applied_script_id,
-          review_id: r.id, case_ids: p.case_ids,
+          review_id: r.id, case_ids: p.case_ids.filter(id => {
+            const c = caseById(id);
+            return c && (camp === 'general' || L.campMatches(c.camp, camp));
+          }),
         });
         if (saved) {
-          const application = { applied_script_id: saved.id, applied_version: saved.version };
-          if (p.target_note) Object.assign(application, { script_id: s ? s.id : null, target_note: '' });
+          const application = { applied_script_id: saved.id, applied_version: saved.version, camp: L.scriptCamp(saved), camp_note: '' };
+          if (needsTarget) Object.assign(application, { script_id: s ? s.id : null, target_note: '' });
           // 先保留已保存的话术编号，状态写入失败后本页重试也不会重复新增。
           Object.assign(p, application);
           const synced = await setProposal(key, Object.assign({ state: 'applied' }, application));
@@ -2025,20 +2142,22 @@
     drawBrief();
 
     // ② 逐个过案例
+    const drafts = {}, opened = new Set();
     const drawCases = () => {
       if (!alive()) return;
       const box = $('#rv-cases');
       // 保留没保存的结论草稿和展开状态
-      const drafts = {}, opened = new Set();
       $$('[data-case]', box).forEach(el => {
         if (!el.dataset.fresh) drafts[el.dataset.case] = $('[data-disc]', el).value;
-        if (el.open) opened.add(el.dataset.case);
+        else delete drafts[el.dataset.case];
+        if (el.open) opened.add(el.dataset.case); else opened.delete(el.dataset.case);
       });
-      const cs = cases();
-      const earlier = S.cases.filter(c => c.review_week < week && c.review_status === 'pending');
+      const campFilter = $('#rv-case-camp').value;
+      const cs = cases().filter(c => matchesCaseFilter(c, campFilter));
+      const earlier = S.cases.filter(c => c.review_week < week && c.review_status === 'pending' && matchesCaseFilter(c, campFilter));
       const groups = L.groupCasesByScene(cs);
       const card = c => `<details class="rc ${c.review_status !== 'pending' ? 'done' : ''}" data-case="${c.id}" ${opened.has(String(c.id)) ? 'open' : ''}>
-          <summary><div class="case-meta"><b>${esc(c.seller)}</b>${caseCustomerHtml(c)}${chTag(c.channel)}${c.cohort ? `<span>${esc(c.cohort)}</span>` : ''}<span class="faint">#${c.id}</span><span class="spacer"></span>${statusBadge(c.review_status)}</div>
+          <summary><div class="case-meta"><b>${esc(c.seller)}</b>${caseCustomerHtml(c)}${caseCampTag(c)}${chTag(c.channel)}${c.cohort ? `<span>${esc(c.cohort)}</span>` : ''}<span class="faint">#${c.id}</span><span class="spacer"></span>${statusBadge(c.review_status)}</div>
             ${c.stuck_point ? `<div class="case-point">${esc(c.stuck_point)}</div>` : ''}</summary>
           <div class="rc-body">
             ${L.normDialogue(c.dialogue).length ? `<div class="chat-scroll" style="max-height:340px">${chatHtml(c.dialogue)}</div>` : ''}
@@ -2051,14 +2170,15 @@
           </div>
         </details>`;
       box.innerHTML = (cs.length ? groups.map(g => {
-        const libs = S.scripts.filter(s => s.status !== 'archived' && s.scene === g.scene);
+        const groupCases = g.won.concat(g.lost);
+        const libs = S.scripts.filter(s => s.status !== 'archived' && s.scene === g.scene && groupCases.every(c => L.campMatches(L.scriptCamp(s), c.camp)));
         return `<div class="scene-group">
           <div class="row between"><h3 style="margin:0">${esc(g.scene)} <small>成交 ${g.won.length} · 流失 ${g.lost.length}</small></h3>
             <div class="row" style="font-size:13px">${libs.map(s => `话术库：${scriptRef(s.id)}`).join(' · ')}</div></div>
           <div class="vs"><div class="vs-col won"><h4>成交</h4>${g.won.map(card).join('') || '<div class="faint">没有</div>'}</div>
             <div class="vs-col lost"><h4>流失</h4>${g.lost.map(card).join('') || '<div class="faint">没有</div>'}</div></div>
         </div>`;
-      }).join('') : '<div class="card empty" style="padding:30px">这周还没有案例<br><a href="#/case/new">去提交一个</a></div>')
+      }).join('') : `<div class="card empty" style="padding:30px">${campFilter ? '这周没有符合条件的案例' : '这周还没有案例'}<br><a href="#/case/new">去提交一个</a></div>`)
         + (earlier.length ? `<details class="card" style="margin-top:14px"><summary style="cursor:pointer"><b>之前几周还没讨论的案例（${earlier.length} 个）</b></summary>
             <div class="case-list" style="margin-top:12px">${earlier.map(c => `<div class="row" style="align-items:stretch"><div style="flex:1">${caseCard(c)}</div><button class="btn plain sm" data-move="${c.id}" style="align-self:center">移到这周</button></div>`).join('')}</div></details>` : '');
 
@@ -2097,6 +2217,7 @@
       }));
     };
     drawCases();
+    $('#rv-case-camp').addEventListener('change', drawCases);
 
     // ③ 话术助手的「不好用」
     const drawBad = () => {
@@ -2115,15 +2236,18 @@
       }
       $('#rv-stat-bad').textContent = badLogs.length;
       box.innerHTML = badLogs.length ? `<div class="card">${badLogs.map((l, i) => `<div class="log-item" style="cursor:default">
-          <div class="row between"><div><b>客户说：</b>${esc(l.message)}</div><button class="btn plain sm" data-add="${i}">补一条话术</button></div>
+          <div class="row between"><div>${caseCampTag({ camp: l.result && l.result.camp })} <b>客户说：</b>${esc(l.message)}</div><button class="btn plain sm" data-add="${i}">补一条话术</button></div>
           <div class="faint">${l.feedback_note ? '反馈：' + esc(l.feedback_note) + ' · ' : ''}${esc(l.created_by_name)} · ${esc(L.fmtDateTime(l.created_at))}${l.result && l.result.scene ? ' · AI 判断的场景：' + esc(l.result.scene) : ''}</div>
         </div>`).join('')}</div>` : '<div class="faint">这周没有</div>';
       $$('[data-add]', box).forEach(btn => btn.addEventListener('click', async () => {
         const l = badLogs[+btn.dataset.add];
         try {
-          const existing = l.result && l.result.scene ? S.scripts.find(s => s.status !== 'archived' && s.scene === l.result.scene) : null;
+          const camp = l.result && L.isCamp(l.result.camp) ? l.result.camp : await chooseScriptCamp('这条历史提问没有标记训练营，请确认草稿适用于哪个训练营。');
+          if (!camp) return;
+          const existing = l.result && l.result.scene ? S.scripts.find(s => s.status !== 'archived' && L.scriptCamp(s) === camp && s.scene === l.result.scene) : null;
           const prefill = existing ? {} : prepareAiScriptPrefill(l.result && l.result.new_script, { customer_says: l.message });
           if (!prefill) return toast('这份草稿含有内部说明，请在话术助手重新生成后再补进话术库', true);
+          if (!existing) prefill.camp = camp;
           const r = await ensureReview(week);
           const saved = await openScriptEditor(existing || null, {
             prefill,
@@ -2274,7 +2398,7 @@
           stuck_point: '客户说忙，销售没有给出每天具体要花多少时间', dialogue: [{ role: 'customer', text: '最近太忙了' }, { role: 'sales', text: '那等你有空再说～' }] },
       ];
       for (const c of CASES) {
-        await DB.saveCase(Object.assign(L.emptyCase(c.seller), c, { review_week: L.weekStart(c.case_date) }));
+        await DB.saveCase(Object.assign(L.emptyCase(c.seller), c, { camp: 'ai', review_week: L.weekStart(c.case_date) }));
       }
       const log = await DB.createAiLog({ message: '你们和网上的免费教程有什么区别', context: '', channel: 'all', result: { scene: '未匹配', intent: '', replies: [], gap: true } });
       await DB.setAiFeedback(log.id, 'bad', '话术库里没有这个问题');

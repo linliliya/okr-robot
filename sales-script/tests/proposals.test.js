@@ -6,6 +6,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const W = require('../workflows.js');
+const L = require('../logic.js');
 
 const appSource = fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8');
 const start = appSource.indexOf('    const setProposal = async');
@@ -18,10 +19,11 @@ assert(helperStart >= 0 && helperEnd > helperStart, '找不到 app.js 的 AI 草
 const helperSource = appSource.slice(helperStart, helperEnd);
 const contentSource = appSource.match(/^  const CONTENT_FIELDS = .*$/m)[0] + '\n' + appSource.match(/^  const pickContent = .*$/m)[0];
 
-function fixture({ failFirstSave = false, replaceReviewOnFailure = false, proposal = {} } = {}) {
+function fixture({ failFirstSave = false, replaceReviewOnFailure = false, proposal = {}, scope = 'ai', selectCamp = null } = {}) {
   let currentReview = {
     id: 1, week: '2026-10-05', version: 1,
     ai_brief: {
+      camp: scope,
       proposals: [{ key: 'proposal-1', state: 'open', script_id: null, scene: '嫌贵', new_reply: '先问清顾虑', case_ids: [], ...proposal }],
     },
   };
@@ -37,7 +39,9 @@ function fixture({ failFirstSave = false, replaceReviewOnFailure = false, propos
     week: currentReview.week,
     S: { scripts },
     window: { SalesReplyContent: require('../reply-content.js') },
-    W,
+    W, L,
+    weekCamp: () => scope,
+    chooseScriptCamp: async () => selectCamp,
     review: () => currentReview,
     ensureReview: async () => currentReview,
     updateReview: async (_week, mutate) => {
@@ -57,7 +61,7 @@ function fixture({ failFirstSave = false, replaceReviewOnFailure = false, propos
       editorTargets.push(target ? target.id : null);
       editorOptions.push(options);
       if (target) return target;
-      const saved = { id: 91, version: 1, scene: '嫌贵', reply: '先问清顾虑' };
+      const saved = { id: 91, version: 1, scene: '嫌贵', reply: '先问清顾虑', camp: options.prefill.camp };
       scripts.push(saved);
       return saved;
     },
@@ -88,6 +92,19 @@ test('建议正常采纳后保存关联、标为已采纳，重复点击不重�
   assert.equal(f.scripts.length, 1);
   assert.equal(f.errors.length, 0);
   assert.equal(f.saveCalls(), 1);
+});
+
+test('混合周建议即便带有 AI 推断的通用归属，也必须先由销售确认才可采纳', async () => {
+  const cancel = fixture({ scope: 'all', proposal: { camp: 'general' } });
+  await cancel.apply();
+  assert.equal(cancel.errors.length, 0);
+  assert.equal(cancel.scripts.length, 0);
+  assert.equal(cancel.proposal().state, 'open');
+  const confirm = fixture({ scope: 'all', proposal: { camp: 'general' }, selectCamp: 'python' });
+  await confirm.apply();
+  assert.equal(confirm.errors.length, 0);
+  assert.equal(confirm.scripts[0].camp, 'python');
+  assert.equal(confirm.proposal().state, 'applied');
 });
 
 test('建议的内部核实事项只预填到使用提示，客户正文保持原话', async () => {

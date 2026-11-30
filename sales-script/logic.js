@@ -9,6 +9,12 @@
     other: { key: 'other', label: '其他', color: '#6B7280' },
   };
   const SCRIPT_CHANNELS = ['all', 'xiaoe', 'bilibili'];
+  const CAMPS = Object.freeze({ ai: 'AI编程训练营', python: 'Python爬虫训练营', general: '通用' });
+  const isCamp = value => typeof value === 'string' && Object.hasOwn(CAMPS, value);
+  // 旧话术和历史版本来自 AI 编程营；旧案例没有可靠的训练营信息。
+  const scriptCamp = script => script && script.camp || 'ai';
+  const campMatches = (actual, selected) => isCamp(selected) && (actual === selected || actual === 'general');
+  const campProject = camp => isCamp(camp) && camp !== 'general' ? CAMPS[camp] : '';
   const CASE_CHANNELS = ['xiaoe', 'bilibili', 'other'];
   const DEFAULT_STAGES = ['邀约入群', '社群预热', '直播中', '直播后追单', '定金转尾款', '售后与退款', '其他'];
   const RESULTS = { won: '成交', lost: '流失' };
@@ -114,7 +120,7 @@
   function emptyScript() {
     return {
       id: null, stage: '', scene: '', customer_says: '', reply: '', tips: '',
-      channel: 'all', status: 'active', sort_order: 0,
+      channel: 'all', camp: 'ai', status: 'active', sort_order: 0,
       change_note: '', change_review_id: null, change_case_ids: [], version: 1,
     };
   }
@@ -124,6 +130,7 @@
     if (!String(s.scene || '').trim()) errs.push('请填写场景（客户的问题或异议，如「嫌贵」）');
     if (!String(s.reply || '').trim()) errs.push('请填写推荐回复');
     if (!SCRIPT_CHANNELS.includes(s.channel)) errs.push('适用渠道不对');
+    if (!isCamp(scriptCamp(s))) errs.push('请选择适用训练营');
     return errs;
   }
 
@@ -171,7 +178,7 @@
     const today = todayISO();
     return {
       id: null, case_date: today, review_week: weekStart(today), seller: seller || '',
-      channel: 'xiaoe', cohort: '', result: 'lost', customer_nickname: '', profile: '', dialogue: [],
+      channel: 'xiaoe', camp: null, cohort: '', result: 'lost', customer_nickname: '', profile: '', dialogue: [],
       stuck_point: '', self_review: '', scenes: [], script_refs: [], ai_analysis: null,
       discussion: '', review_status: 'pending', version: 1,
     };
@@ -299,7 +306,7 @@
 
   // ---------- 给 AI 的文本 ----------
   function scriptToPrompt(s) {
-    const lines = [`[#${s.id}] 阶段：${s.stage || '其他'}｜场景：${s.scene}｜适用：${CHANNELS[s.channel] ? CHANNELS[s.channel].label : '通用'}`];
+    const lines = [`[#${s.id}] 阶段：${s.stage || '其他'}｜场景：${s.scene}｜训练营：${CAMPS[scriptCamp(s)] || '未归类'}｜渠道：${CHANNELS[s.channel] ? CHANNELS[s.channel].label : '通用'}`];
     if (s.customer_says) lines.push(`客户常说：${s.customer_says.replace(/\n+/g, ' / ')}`);
     lines.push('推荐回复（以下消息按顺序发送）：');
     splitReplyMessages(s.reply).forEach((message, i) => lines.push(`消息 ${i + 1}：${message}`));
@@ -314,7 +321,7 @@
 
   function caseToPrompt(c) {
     const head = [
-      `[案例#${c.id || '新'}] ${RESULTS[c.result] || ''}｜${CHANNELS[c.channel] ? CHANNELS[c.channel].label : ''}${c.cohort ? '｜' + c.cohort : ''}｜销售：${c.seller || ''}`,
+      `[案例#${c.id || '新'}] ${RESULTS[c.result] || ''}｜训练营：${CAMPS[c.camp] || '未归类'}｜${CHANNELS[c.channel] ? CHANNELS[c.channel].label : ''}${c.cohort ? '｜' + c.cohort : ''}｜销售：${c.seller || ''}`,
     ];
     if (c.profile) head.push(`客户画像：${c.profile}`);
     if (c.scenes && c.scenes.length) head.push(`涉及场景：${c.scenes.join('、')}`);
@@ -377,6 +384,7 @@
 
   root.SalesLogic = {
     CHANNELS, SCRIPT_CHANNELS, CASE_CHANNELS, DEFAULT_STAGES, RESULTS, ROLES, UNSORTED_SCENE,
+    CAMPS, isCamp, scriptCamp, campMatches, campProject,
     todayISO, addDays, weekStart, weekLabel, fmtDateCN, fmtDateTime,
     maskSensitive, parseDialogue, normDialogue, dialogueToText,
     splitReplyMessages, emptyScript, validateScript, sortStages, groupScriptsByStage, searchScripts, scriptChannelMatch,

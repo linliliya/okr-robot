@@ -88,6 +88,17 @@ assert.strictEqual(L.normImportedScript({ reply: '  第一条  \r\n第二条\n' 
 assert.strictEqual(L.normImportedScript({ reply: ['  第一条  ', '第二条'] }).reply, '  第一条  \n第二条');
 
 // 校验
+assert.strictEqual(L.scriptCamp({}), 'ai');
+assert.strictEqual(L.emptyCase().camp, null);
+assert.strictEqual(L.campProject('python'), 'Python爬虫训练营');
+for (const selected of ['ai', 'python', 'general']) {
+  assert(L.campMatches('general', selected));
+  assert(L.campMatches(selected, selected));
+  assert(!L.campMatches(null, selected));
+}
+assert(!L.campMatches('ai', 'python'));
+assert(!L.campMatches('python', 'general'));
+assert(!L.campMatches('general', 'unknown'));
 assert.deepStrictEqual(L.validateScript(Object.assign(L.emptyScript(), { scene: '嫌贵', reply: 'x' })), []);
 assert.strictEqual(L.validateCase(Object.assign(L.emptyCase('销售A'), { dialogue: [] })).length, 1);
 

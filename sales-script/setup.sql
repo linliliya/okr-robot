@@ -96,6 +96,8 @@ create table if not exists public.sales_scripts (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- 历史话术均来自 AI 编程训练营，也适用于另一个营的条目可由成员改为通用。
+alter table public.sales_scripts add column if not exists camp text not null default 'ai' check (camp in ('ai','python','general'));
 create index if not exists sales_scripts_stage_idx on public.sales_scripts (stage, sort_order);
 
 drop trigger if exists sales_scripts_stamp on public.sales_scripts;
@@ -165,6 +167,8 @@ create table if not exists public.sales_cases (
 );
 -- 已有案例允许后续手工补录客户的聊天昵称。
 alter table public.sales_cases add column if not exists customer_nickname text not null default '';
+-- null 表示历史案例尚未归类，general 表示销售明确选择了通用。
+alter table public.sales_cases add column if not exists camp text check (camp in ('ai','python','general'));
 create index if not exists sales_cases_week_idx on public.sales_cases (review_week desc);
 
 drop trigger if exists sales_cases_stamp on public.sales_cases;

@@ -6,9 +6,9 @@
   const DEMO_KEY = 'sales-script-demo-v1';
   const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-  const SCRIPT_FIELDS = ['stage', 'scene', 'customer_says', 'reply', 'tips', 'channel', 'status', 'sort_order',
+  const SCRIPT_FIELDS = ['stage', 'scene', 'customer_says', 'reply', 'tips', 'channel', 'camp', 'status', 'sort_order',
     'change_note', 'change_review_id', 'change_case_ids'];
-  const CASE_FIELDS = ['case_date', 'review_week', 'seller', 'channel', 'cohort', 'result', 'customer_nickname', 'profile', 'dialogue',
+  const CASE_FIELDS = ['case_date', 'review_week', 'seller', 'channel', 'camp', 'cohort', 'result', 'customer_nickname', 'profile', 'dialogue',
     'stuck_point', 'self_review', 'scenes', 'script_refs', 'ai_analysis', 'discussion', 'review_status'];
   const REVIEW_FIELDS = ['week', 'summary', 'todos', 'ai_brief'];
   const KNOWLEDGE_META = 'id,title,project,kind,channel,status,source_note,version,updated_at,char_count,chunk_count';
@@ -34,6 +34,7 @@
   // 保存前统一整理
   function scriptPayload(s) {
     const p = pick(s, SCRIPT_FIELDS);
+    if (!s.id && p.camp === undefined) p.camp = 'ai';
     p.scene = String(p.scene || '').trim();
     if (!p.scene) throw makeError('invalid', '请填写场景');
     p.stage = String(p.stage || '').trim();
@@ -44,6 +45,7 @@
   }
   function casePayload(c) {
     const p = pick(c, CASE_FIELDS);
+    if (!c.id && p.camp === undefined) p.camp = null;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(p.case_date || '')) throw makeError('invalid', '请填写日期');
     p.scenes = (p.scenes || []).map(s => String(s).trim()).filter(Boolean);
     p.script_refs = (p.script_refs || []).filter(r => r && r.id);

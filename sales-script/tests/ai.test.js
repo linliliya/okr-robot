@@ -134,7 +134,7 @@ test('AI 实际使用候选与下次建议独立，并过滤不存在或没有�
     ],
     recommended_script_ids: ['#2', 2, 999],
   });
-  const c = { ...L.emptyCase('销售 A'), script_refs: [{ id: 1, version: 1 }], dialogue: [{ role: 'sales', text: '你是担心预算还是效果？' }] };
+  const c = { ...L.emptyCase('销售 A'), camp: 'ai', script_refs: [{ id: 1, version: 1 }], dialogue: [{ role: 'sales', text: '你是担心预算还是效果？' }] };
   const before = copy(c);
   const result = copy(await ai.analyzeCase(c, scripts, ''));
   assert.deepEqual(result.used_script_candidates, [{ script_id: 1, evidence: '你是担心预算还是效果？' }]);
@@ -146,7 +146,7 @@ test('AI 实际使用候选与下次建议独立，并过滤不存在或没有�
 
 test('旧模型混合返回仅保留为待核对关联，不升级为使用候选', async () => {
   const { ai } = loadAI({ script_ids: [1, '#2'] });
-  const result = copy(await ai.analyzeCase(L.emptyCase('销售 A'), scripts, ''));
+  const result = copy(await ai.analyzeCase({ ...L.emptyCase('销售 A'), camp: 'ai' }, scripts, ''));
   assert.deepEqual(result.script_ids, [1, 2]);
   assert.deepEqual(result.used_script_candidates, []);
   assert.deepEqual(result.recommended_script_ids, []);
@@ -154,7 +154,7 @@ test('旧模型混合返回仅保留为待核对关联，不升级为使用候�
 
 test('演示模式的关键词匹配只产生建议', async () => {
   const { ai } = loadAI({}, 'demo');
-  const result = copy(await ai.analyzeCase({ ...L.emptyCase('销售 A'), stuck_point: '嫌贵' }, scripts, ''));
+  const result = copy(await ai.analyzeCase({ ...L.emptyCase('销售 A'), camp: 'ai', stuck_point: '嫌贵' }, scripts, ''));
   assert.deepEqual(result.used_script_candidates, []);
   assert.deepEqual(result.recommended_script_ids, [1]);
   assert.deepEqual(result.script_ids, []);
@@ -345,7 +345,7 @@ test('案例分析与会前分析共享检索和来源过滤，复盘按案例�
     suggestions: [{ change: '补充有效期', knowledge_refs: ['doc-11-v2-p1', '伪造'] }],
     proposals: [{ new_reply: '本期有效期 30 天', knowledge_refs: ['doc-11-v2-p1', '伪造'] }],
   }, 'supabase', { knowledge: K, searchKnowledge: async () => knowledgeRows });
-  const c = { ...L.emptyCase('销售'), channel: 'xiaoe', stuck_point: '客户问有效期', dialogue: [{ role: 'customer', text: '有效期多久' }] };
+  const c = { channel: 'xiaoe', stuck_point: '客户问有效期', dialogue: [{ role: 'customer', text: '有效期多久' }] };
   const a = copy(await ai.analyzeCase(c, scripts, '', 'Python'));
   const b = copy(await ai.reviewBrief({ cases: [c], scripts, bg: '', knowledgeProject: 'Python' }));
   const mixed = copy(await ai.reviewBrief({ cases: [c, { ...c, channel: 'bilibili' }], scripts, knowledgeProject: 'Python' }));
@@ -368,7 +368,7 @@ test('修改建议只能指向本次实际提供的话术，库内未提供及�
     knowledge: { selectStyleScripts: pool => pool.filter(s => s.id === 1) },
     searchKnowledge: async () => [],
   });
-  const c = { ...L.emptyCase('销售'), channel: 'xiaoe', stuck_point: '客户嫌贵' };
+  const c = { ...L.emptyCase('销售'), camp: 'ai', channel: 'xiaoe', stuck_point: '客户嫌贵' };
   const analysis = copy(await ai.analyzeCase(c, scripts, ''));
   const brief = copy(await ai.reviewBrief({ cases: [c], scripts }));
   for (const [result, items] of [[analysis, analysis.suggestions], [brief, brief.proposals]]) {
@@ -390,7 +390,7 @@ test('修改建议只能指向本次实际提供的话术，库内未提供及�
 test('演示模式展示本地检索快照并明确未调用 AI，没有团队话术时说明参考缺失', async () => {
   const { ai, requests } = loadAI({}, 'demo', { knowledge: K, searchKnowledge: async () => knowledgeRows });
   const suggest = await ai.suggest({ ...suggestArgs, scripts: [] });
-  const c = { ...L.emptyCase('销售'), channel: 'xiaoe', stuck_point: '有效期' };
+  const c = { channel: 'xiaoe', stuck_point: '有效期' };
   const analysis = await ai.analyzeCase(c, scripts, '', 'Python');
   const brief = await ai.reviewBrief({ cases: [c], scripts, knowledgeProject: 'Python' });
   for (const result of [suggest, analysis, brief]) {
@@ -406,6 +406,131 @@ test('演示模式展示本地检索快照并明确未调用 AI，没有团队�
 
 const directScript = { ...scripts[0], id: 21, version: 7, scene: '零基础怕学不会', customer_says: '没有编程基础，担心学不会',
   reply: '  我们有不少同学也是从零开始的。  \r\n先从安装软件开始练，卡住了可以问助教。', channel: 'xiaoe' };
+
+const campScripts = [
+  { ...directScript, id: 21, camp: undefined, reply: 'AI营专属原话' },
+  { ...directScript, id: 22, camp: 'python', reply: '爬虫营专属原话' },
+  { ...directScript, id: 23, camp: 'general', reply: '两营共用原话' },
+];
+const campCases = ['ai', 'python', 'general', null].map((camp, i) => ({
+  ...L.emptyCase('销售'), camp, id: 30 + i, result: 'won', scenes: [directScript.scene], stuck_point: '历史案例记录' + i,
+}));
+const campRows = [L.CAMPS.ai, L.CAMPS.python, ''].map((project, i) => ({
+  ...knowledgeRows[1], document_id: 40 + i, title: '资料标题' + i, project,
+}));
+
+test('同一客户说法优先命中本营既定话术，通用可复用，旧话术归入 AI 编程', async () => {
+  for (const mode of ['demo', 'supabase']) {
+    const { ai, requests, searches } = loadAI({}, mode, { knowledge: K });
+    for (const [camp, id] of [['ai', 21], ['python', 22], ['general', 23]]) {
+      const result = await ai.suggest({ ...suggestArgs, camp, message: directScript.customer_says, scripts: campScripts });
+      assert.equal(result.source, 'library');
+      assert.equal(result.camp, camp);
+      assert.equal(result.matched_script.id, id);
+      assert.equal(result.context_used.knowledge_project, L.campProject(camp));
+      assert.equal(result.replies[0].text, campScripts.find(s => s.id === id).reply);
+    }
+    const fallback = await ai.suggest({ ...suggestArgs, camp: 'python', message: directScript.customer_says, scripts: [campScripts[0], campScripts[2]] });
+    assert.equal(fallback.matched_script.id, 23);
+    assert.equal(requests.length + searches.length, 0);
+  }
+});
+
+test('按营生成和分析同步隔离风格、历史成交、业务背景与事实资料，模型不能更改新增话术归属', async () => {
+  const { ai, requests, searches } = loadAI({
+    replies: [{ text: '回复', based_on: [21, 22, 23] }], gap: true, new_script: { camp: 'ai', reply: '补充' },
+    recommended_script_ids: [21, 22, 23], suggestions: [{ script_id: 23, change: '按爬虫课程调整内容' }],
+  }, 'supabase', { knowledge: K, searchKnowledge: async () => campRows });
+  const args = { ...suggestArgs, scripts: campScripts, cases: campCases, bg: '旧编程营背景', knowledgeProject: '错误项目' };
+  const python = copy(await ai.suggest({ ...args, camp: 'python', forceGenerate: true }));
+  assert.deepEqual(python.replies[0].based_on, [22, 23]);
+  assert.deepEqual(python.context_used.knowledge.map(k => k.title), ['资料标题1', '资料标题2']);
+  assert.equal(python.new_script.camp, 'python');
+  assert.match(requests[0].messages[1].content, /历史案例记录1/);
+  assert.match(requests[0].messages[1].content, /历史案例记录2/);
+  assert.doesNotMatch(requests[0].messages[1].content, /历史案例记录[03]|旧编程营背景|AI营专属原话|资料标题0/);
+  const shared = copy(await ai.suggest({ ...args, camp: 'general' }));
+  assert.deepEqual(shared.replies[0].based_on, [23]);
+  assert.equal(shared.new_script.camp, 'general');
+  assert.doesNotMatch(requests[1].messages[1].content, /历史案例记录[013]|旧编程营背景|营专属原话|资料标题[01]/);
+  const analysis = copy(await ai.analyzeCase(campCases[1], campScripts, args.bg, args.knowledgeProject));
+  assert.deepEqual(analysis.recommended_script_ids, [22, 23]);
+  assert.equal(analysis.suggestions[0].script_id, null, '单营改写不能直接覆盖通用话术');
+  assert.equal(analysis.suggestions[0].camp, 'python');
+  assert.doesNotMatch(requests[2].messages[1].content, /旧编程营背景|AI营专属原话|资料标题0/);
+  await ai.suggest({ ...args, camp: 'ai' });
+  assert.match(requests[3].messages[1].content, /旧编程营背景/);
+  assert.deepEqual(searches.map(s => s.project), [L.CAMPS.python, '', L.CAMPS.python, L.CAMPS.ai]);
+});
+
+test('按营周报隔离反馈，跨营周报保留带归属的案例但仅用通用参考，并按实际案例确定建议归属', async () => {
+  const { ai, requests } = loadAI({ proposals: [
+    { script_id: 23, case_ids: [31], new_reply: '爬虫营变体' },
+    { script_id: 23, case_ids: [32], new_reply: '通用提问' },
+    { camp: 'general', case_ids: [30, 31], new_reply: '跨营经验' },
+    { camp: 'general', case_ids: [33, 999], new_reply: '未知来源' },
+    { camp: 'general', case_ids: [32], feedback_ids: [131], new_reply: '按爬虫课程反馈调整' },
+    { camp: 'general', case_ids: [31], feedback_ids: [130], new_reply: '案例与反馈来自不同营' },
+    { camp: 'general', feedback_ids: [133], new_reply: '误用未标营的反馈' },
+  ] }, 'supabase', { knowledge: K, searchKnowledge: async () => campRows });
+  const args = { cases: campCases, scripts: campScripts, knowledgeProject: '错误项目', bg: '旧编程营背景',
+    badLogs: campCases.map(c => ({ id: c.id + 100, result: { camp: c.camp }, message: '反馈' + c.id })) };
+  const one = copy(await ai.reviewBrief({ ...args, camp: 'python' }));
+  assert.equal(one.camp, 'python');
+  const individualPrompt = requests[0].messages[1].content;
+  assert.match(individualPrompt, /历史案例记录1/);
+  assert.match(individualPrompt, /反馈31/);
+  assert.doesNotMatch(individualPrompt, /历史案例记录[03]|反馈3[03]|旧编程营背景|AI营专属原话|资料标题0/);
+  const all = copy(await ai.reviewBrief({ ...args, camp: 'all' }));
+  assert.equal(all.camp, 'all');
+  assert.deepEqual(all.context_used.style_scripts.map(s => s.id), [23]);
+  assert.deepEqual(all.context_used.knowledge.map(k => k.title), ['资料标题2']);
+  assert.deepEqual(all.proposals.map(p => p.camp), ['python', 'general', '', '', 'python', '', '']);
+  assert.deepEqual(all.proposals.map(p => p.script_id), [null, 23, null, null, null, null, null]);
+  assert.deepEqual(all.proposals[4].feedback_ids, [131]);
+  assert.deepEqual(all.proposals[6].feedback_ids, []);
+  assert.deepEqual(all.proposals[3].case_ids, [33]);
+  assert.match(all.proposals[2].camp_note, /确认适用训练营/);
+  const mixedPrompt = requests[1].messages[1].content;
+  for (const c of campCases) assert(mixedPrompt.includes(c.stuck_point));
+  assert.match(mixedPrompt, /训练营：Python爬虫训练营/);
+  assert.match(mixedPrompt, /训练营：未归类/);
+  assert.doesNotMatch(mixedPrompt, /营专属原话|旧编程营背景|资料标题[01]|反馈33/);
+  assert.match(requests[1].messages[0].content, /不能改写成通用话术/);
+});
+
+test('历史案例明确未归类时先要求补选，避免误用训练营背景', async () => {
+  const { ai, requests, searches } = loadAI({}, 'supabase', { searchKnowledge: async () => campRows });
+  await assert.rejects(ai.analyzeCase(campCases[3], campScripts, '旧背景'), /请先为案例选择训练营/);
+  assert.equal(requests.length + searches.length, 0);
+});
+
+test('结合聊天改写超长命中话术时只提供预算内的原文节选，直接采用仍可拿到全文', async () => {
+  const { ai, requests } = loadAI({ replies: [{ text: '按当前对话调整后' }] }, 'supabase', { knowledge: K });
+  const source = { ...campScripts[1], reply: '一条独立消息\n'.repeat(4000) + '结尾' };
+  const args = { ...suggestArgs, camp: 'python', message: directScript.customer_says, scripts: [source] };
+  assert.equal((await ai.suggest(args)).replies[0].text, source.reply);
+  const result = await ai.suggest({ ...args, forceGenerate: true });
+  assert.match(result.context_used.style_note, /节选/);
+  const excerpt = result.context_used.style_scripts[0].reply;
+  assert(excerpt && source.reply.startsWith(excerpt));
+  assert(L.scriptsToPrompt([{ ...source, reply: excerpt }]).length <= 7000);
+  assert.doesNotMatch(requests[0].messages[1].content, /结尾/);
+});
+
+test('演示模式的空推荐、新增建议、案例分析和周报遵守训练营范围', async () => {
+  const { ai, requests } = loadAI({}, 'demo', { knowledge: K, searchKnowledge: async () => campRows });
+  const args = { ...suggestArgs, camp: 'python', scripts: [campScripts[0]], message: directScript.customer_says };
+  const suggested = await ai.suggest(args);
+  assert.equal(suggested.new_script.camp, 'python');
+  assert.deepEqual(copy(suggested.context_used.style_scripts), []);
+  const analyzed = await ai.analyzeCase(campCases[1], args.scripts, '');
+  assert.deepEqual(copy(analyzed.recommended_script_ids), []);
+  const brief = await ai.reviewBrief({ camp: 'all', scripts: campScripts, cases: campCases.map(c => ({ ...c, result: 'lost' })) });
+  assert.deepEqual(copy(brief.proposals.map(p => p.camp)), ['ai', 'python', 'general', '']);
+  assert(brief.scenes.some(s => s.scene.includes('Python爬虫训练营')));
+  assert.equal(requests.length, 0);
+});
 
 test('用户示例明确命中就原样返回话术，完全绕过知识检索与模型调用', async () => {
   const { ai, requests, searches } = loadAI({ replies: [{ text: '不应该生成的通用回复' }] }, 'supabase', {
@@ -660,7 +785,7 @@ function editHarness(caseData, analysis) {
   const el = key => { if (!elements.has(key)) elements.set(key, new Element()); return elements.get(key); };
   const form = el('#ce');
   form.elements = form;
-  for (const key of ['seller', 'channel', 'cohort', 'case_date', 'review_week', 'profile', 'stuck_point', 'self_review', 'customer_nickname']) {
+  for (const key of ['seller', 'channel', 'camp', 'cohort', 'case_date', 'review_week', 'profile', 'stuck_point', 'self_review', 'customer_nickname']) {
     form[key] = new Element(); form[key].value = caseData[key] || '';
   }
   const saved = [];
@@ -685,7 +810,23 @@ const analysis = {
   scenes: ['嫌贵'], used_script_candidates: [{ script_id: 1, evidence: '先问预算还是效果' }],
   recommended_script_ids: [2], script_ids: [2], highlights: [], problems: [], suggestions: [],
 };
-const baseCase = { ...L.emptyCase('销售 A'), id: 88, stuck_point: '客户嫌贵' };
+const baseCase = { ...L.emptyCase('销售 A'), id: 88, camp: 'ai', stuck_point: '客户嫌贵' };
+
+test('案例从未归类改为 Python 后仍保存昵称，引用列表和强制确认均不能关联 AI 营话术', async () => {
+  const h = editHarness({ ...baseCase, camp: null, customer_nickname: '小禾' }, analysis);
+  assert.equal(h.el('#ce-ref-add').disabled, true);
+  h.form.camp.value = 'python';
+  await h.form.camp.fire('change');
+  assert.equal(h.el('#ce-ref-add').disabled, false);
+  assert.doesNotMatch(h.el('#ce-ref-add').innerHTML, /value="1"/);
+  h.el('#ce-ref-add').value = '1';
+  h.el('#ce-ref-version').value = 'unknown';
+  await h.el('#ce-ref-confirm').fire('click');
+  await h.form.fire('submit');
+  assert.equal(h.saved[0].camp, 'python');
+  assert.equal(h.saved[0].customer_nickname, '小禾');
+  assert.deepEqual(h.saved[0].script_refs, []);
+});
 
 test('真实编辑流程：AI 分析不增加实际使用；已有历史引用原样保存', async () => {
   const c = { ...baseCase, script_refs: [{ id: 1, version: 1 }] };
