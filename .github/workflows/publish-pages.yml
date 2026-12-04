@@ -29,6 +29,9 @@ jobs:
           ref: main
           submodules: true
 
+      - name: Test schedule packaging
+        run: python3 .github/scripts/test_build_pages.py
+
       # Only the protected main branch is eligible for publication.
       # This workflow and its token remain in the owner-controlled repository.
       - name: Update the AI schedule reference

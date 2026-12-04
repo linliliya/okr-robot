@@ -1,5 +1,6 @@
 """Assemble the existing site and the separately maintained AI schedule."""
 
+from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,57 @@ SITE = ROOT / "_site"
 
 def git(*args, cwd=ROOT):
     return subprocess.check_output(["git", *args], cwd=cwd).decode().strip()
+
+
+class ScheduleScripts(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.sources = set()
+
+    def handle_starttag(self, tag, attrs):
+        src = dict(attrs).get("src")
+        if tag == "script" and src:
+            self.sources.add(src.split("?", 1)[0].removeprefix("./"))
+
+
+def publish_schedule():
+    source = ROOT / "ai-camp-schedule"
+    destination = SITE / "ai-camp-schedule"
+    destination.mkdir(parents=True, exist_ok=True)
+
+    def checked(name):
+        path = source / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Expected an AI schedule static file: {name}")
+        return path
+
+    html = checked("index.html").read_text(encoding="utf-8")
+    scripts = ScheduleScripts()
+    scripts.feed(html)
+    # Keep an explicit allowlist. Never run contributor build scripts or publish
+    # the local Issue service, its drafts, or the private prompt import files.
+    assets = ["data.js"]
+    cloud = ("config.js", "cloud.js")
+    if any((source / name).exists() or name in scripts.sources for name in cloud):
+        assets.extend(cloud)
+    for name in ("task-scripts-data.js", "task-scripts.js", "prompt-library.js"):
+        if name in scripts.sources:
+            assets.append(name)
+    for name in assets:
+        shutil.copy2(checked(name), destination / name)
+
+    # GitHub Pages cannot run the local notebook service. Scope this to the
+    # published copy so the contributor's local controls continue to work.
+    if "issue-intake.html" in html:
+        if "</head>" not in html:
+            raise ValueError("Expected a closing head tag in the AI schedule")
+        style = """<style>
+a[href^="issue-intake.html"], a[href^="issue-intake.html"] + br,
+button[onclick^="noteFromTask("] { display: none !important; }
+</style>
+"""
+        html = html.replace("</head>", style + "</head>", 1)
+    (destination / "index.html").write_text(html, encoding="utf-8")
 
 
 def assemble():
@@ -64,19 +116,7 @@ def assemble():
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, destination)
 
-    # Copy static files only. Never execute code from the contributor repository.
-    assets = ["index.html", "data.js"]
-    # Supports publishing the portal before the independent AI repository is
-    # upgraded; once either cloud asset exists, require the complete pair.
-    if any((ROOT / "ai-camp-schedule" / name).exists() for name in ("config.js", "cloud.js")):
-        assets += ["config.js", "cloud.js"]
-    for name in assets:
-        source = ROOT / "ai-camp-schedule" / name
-        if source.is_symlink() or not source.is_file():
-            raise ValueError(f"Expected an AI schedule static file: {name}")
-        destination = SITE / "ai-camp-schedule" / name
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, destination)
+    publish_schedule()
     (SITE / ".nojekyll").touch()
     (SITE / "deployment.json").write_text(json.dumps(versions) + "\n")
     print(json.dumps(versions))

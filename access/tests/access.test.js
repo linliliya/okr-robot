@@ -24,7 +24,7 @@ test('page gate hides unauthorized systems and never unlocks on network failure'
   w.close();
  }
 });
-test('database allowlist, role isolation, session revocation and email identity protections',async()=>{
+test('database allowlist, role isolation, session revocation and email identity protections',async t=>{
  const pg=new PGlite();const ids=['00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000003','00000000-0000-0000-0000-000000000004'];
  try{
  await pg.exec(`create role anon;create role authenticated;create schema auth;create schema storage;
@@ -55,6 +55,55 @@ test('database allowlist, role isolation, session revocation and email identity 
  await as(ids[2]);assert.equal((await rpc('my_app_access')).role,'staff');assert.equal((await pg.query('select * from skills')).rows.length,1);
  assert.equal((await pg.query('select * from camp_cohorts')).rows.length,0);assert.equal((await pg.query('select * from sales_scripts')).rows.length,0);
  assert.deepEqual((await rpc('schedule_snapshot',['ai'])).camps,[]);await assert.rejects(rpc('list_staff_access'),e=>e.code==='42501');await assert.rejects(rpc('set_staff_access',['new@example.test','analyst',true]),e=>e.code==='42501');
+ await t.test('exam week upgrade preserves team schedules, legacy clients and staff access',async()=>{
+  const migration=read('migrations/20261204_schedule_exam_week.sql');
+  const upgrade=async()=>{
+   await pg.exec('reset role');
+   await pg.exec(migration);
+   await as(ids[2]);
+  };
+  const save=(...args)=>rpc('save_schedule_camp',args);
+  const snapshot=program=>rpc('schedule_snapshot',[program]);
+  const prompts=()=>rpc('read_schedule_prompt_library',['ai']);
+  const date='2026-10-18';
+  const key='open|all|创建本期课程';
+  const ai=await save('ai',null,null,1,date,[3]);
+  const crawler=await save('crawler',null,null,1,date,[]);
+  const task=await rpc('set_schedule_task',['ai',ai.id,key,0,true]);
+
+  await upgrade();
+  assert.deepEqual(await snapshot('ai'),{camps:[{...ai,exam_week:7}],tasks:[task]});
+  assert.deepEqual(await prompts(),[]);
+  const updated=await save('ai',ai.id,ai.version,1,date,[3],6);
+  assert.equal(updated.exam_week,6);
+  const legacy=await save('ai',ai.id,updated.version,1,date,[3,5]);
+  assert.equal(legacy.exam_week,6);
+  assert.equal(legacy.open_date,date);
+  assert.deepEqual(legacy.skips,[3,5]);
+  const changed=await save('crawler',crawler.id,crawler.version,1,date,[2]);
+  assert.deepEqual(changed.skips,[2]);
+
+  // Reapplying after real edits and a separate prompt import must preserve both.
+  const library=[{title:'测试课程',body:'# 测试正文'}];
+  await pg.exec('reset role');
+  await pg.query("insert into schedule_prompt_library(program,prompts) values('ai',$1)",[JSON.stringify(library)]);
+  await upgrade();
+  assert.deepEqual(await prompts(),library);
+  assert.deepEqual(await snapshot('ai'),{camps:[legacy],tasks:[task]});
+  assert.deepEqual(await snapshot('crawler'),{camps:[changed],tasks:[]});
+  assert.deepEqual((await pg.query('select task_key from schedule_tasks')).rows,[{task_key:key}]);
+
+  const entry={open_date:'2026-11-15',skips:[],completed_tasks:[key]};
+  const imported=await rpc('import_schedule_camps',['ai',JSON.stringify([
+   {...entry,term:1,exam_week:4},{...entry,term:2,exam_week:5},{...entry,term:3}
+  ])]);
+  assert.deepEqual(imported,{inserted:[2,3],skipped:[1]});
+  const {camps,tasks}=await snapshot('ai');
+  assert.deepEqual(camps[0],legacy);
+  assert.deepEqual(camps.map(c=>[c.term,c.exam_week]),[[1,6],[2,5],[3,7]]);
+  assert.equal(tasks.length,3);
+  for(const camp of camps)assert.ok(tasks.some(row=>row.camp_id===camp.id&&row.task_key===key&&row.completed));
+ });
  await as(ids[1]);assert.equal((await pg.query('select * from camp_cohorts')).rows.length,1);assert.equal((await pg.query('select * from sales_scripts')).rows.length,1);
  await assert.rejects(pg.query("insert into camp_review_members values('stranger@example.test')"),e=>e.code==='42501');await assert.rejects(rpc('add_sales_member',['stranger@example.test']),e=>e.code==='42501');
  await assert.rejects(rpc('set_staff_access',['new@example.test','analyst',true]),e=>e.code==='42501');
