@@ -71,6 +71,7 @@ h2 { font-size: 17px; letter-spacing: -.03em; font-weight: 660; }
 .add-card:hover { color: var(--green); border-color: var(--green); background: #fbfcf8; }
 .add-card .icon { width: 14px; height: 14px; }
 .video-card { display: block; color: var(--ink); text-align: left; width: 100%; margin-bottom: 8px; padding: 12px; border: 1px solid #d8ded5; background: #fff; border-radius: 8px; box-shadow: 0 1px 3px #2f44300b; cursor: grab; }
+.video-card:not([draggable="true"]) { cursor: pointer; }
 .video-card:hover { border-color: #95af9e; box-shadow: 0 2px 6px #2f443010; }
 .video-card.dragging { opacity: .45; }
 .tag { display: inline-block; background: #eaf0e7; color: #39644b; border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 590; }

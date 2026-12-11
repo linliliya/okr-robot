@@ -32,6 +32,10 @@ body:has(.vp-editor[open]) { overflow: hidden; }
 .ve-fields { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 22px 24px; display: flex; flex-direction: column; gap: 20px; }
 .ve-fields > * { flex-shrink: 0; }
 .vp-editor fieldset { min-inline-size: 0; margin: 0; }
+.ve-detail-title { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+.ve-details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 14px 16px; margin: 0; font-size: 14px; }
+.ve-details dt { color: var(--muted, #68746c); }
+.ve-details dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ve-field { display: grid; gap: 7px; }
 .ve-field, .ve-type legend, .ve-deliveries legend, .ve-publication legend { font-size: 14px; font-weight: 600; }
 .ve-field small, .ve-fields legend small { margin-left: 4px; font-size: 12px; color: #71786e; font-weight: 400; }

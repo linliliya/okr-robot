@@ -4,7 +4,8 @@
   const stages = ['规划中', '大纲中', '脚本中', '录音录屏中', '剪辑中', '待上线', '已上线'];
   const colors = ['#8e9a8e', '#c2955f', '#9283ab', '#779abb', '#bc8064', '#b6a254', '#608d72'];
   const $ = selector => document.querySelector(selector);
-  const state = { items: [], loaded: false, view: 'board', type: '全部', search: '', month: dateKey().slice(0, 7) };
+  const initialView = new URLSearchParams(location.search).get('view') === 'calendar' ? 'calendar' : 'board';
+  const state = { items: [], loaded: false, view: initialView, type: '全部', search: '', month: dateKey().slice(0, 7) };
   const cloud = document.documentElement.dataset.storage === 'cloud';
   const videos = cloud ? window.ProductionCloud : {
     list: () => request('/api/videos'),
@@ -13,6 +14,8 @@
       : request('/api/videos', 'POST', item),
     remove: item => request('/api/videos/' + encodeURIComponent(item.id), 'DELETE', { version: item.version })
   };
+  const currentAccess = () => cloud ? videos?.accessMode() : 'edit';
+  let mode = currentAccess();
   let dragged = null;
   let loadRevision = 0;
   let toastTimer;
@@ -78,7 +81,6 @@
       const changed = !state.loaded || JSON.stringify(items) !== JSON.stringify(state.items);
       state.items = items;
       state.loaded = true;
-      $('#new-video').disabled = false;
       showLoadError('');
       if (changed || dateKey() !== lastDay) render();
     } catch (error) {
@@ -114,6 +116,9 @@
   function edit(id, defaults = {}, trigger = document.activeElement) {
     const item = state.items.find(item => item.id === id);
     if (id && !item) return;
+    const access = currentAccess();
+    if (access === 'read' && item) window.ProductionEditor.view(item, trigger);
+    if (access !== 'edit') return;
     window.ProductionEditor.open({
       item: item || null,
       defaults: {type: state.type === '商单' ? '商单' : '日常', ...defaults},
@@ -124,10 +129,11 @@
     const card = element('button', 'video-card');
     card.type = 'button';
     card.dataset.id = item.id;
-    card.draggable = true;
-    card.setAttribute('aria-label', '编辑' + item.type + '视频：' + item.title);
+    card.draggable = mode === 'edit';
+    card.setAttribute('aria-label', (card.draggable ? '编辑' : '查看') + item.type + '视频：' + item.title);
     card.onclick = () => edit(item.id, {}, card);
     card.ondragstart = event => {
+      if (!card.draggable) return event.preventDefault();
       dragged = item;
       event.dataTransfer.setData('text/plain', item.id);
       event.dataTransfer.effectAllowed = 'move';
@@ -172,6 +178,8 @@
       const heading = element('div', 'lane-heading');
       heading.append(element('h3', '', stage), element('span', 'lane-count', laneItems.length));
       lane.append(heading, ...laneItems.map(createCard));
+      board.append(lane);
+      if (mode !== 'edit') return;
       const add = element('button', 'add-card');
       add.type = 'button';
       add.setAttribute('aria-label', '在' + stage + '添加视频');
@@ -198,7 +206,6 @@
           catch (error) { notify(error.message); }
         }
       };
-      board.append(lane);
     });
     board.scrollLeft = scroll;
   }
@@ -235,6 +242,11 @@
     if (!upcoming.length) list.append(element('p', 'empty-deliveries', '未来 14 天暂无已排期的商单待办'));
   }
   function render() {
+    const editable = mode === 'edit';
+    $('#new-video').hidden = !editable;
+    $('#new-video').disabled = !state.loaded;
+    $('#editing-hint').hidden = !editable;
+    if (cloud) $('#workspace-label').textContent = mode === 'read' ? '团队工作区 · 只读' : '团队工作区';
     lastDay = dateKey();
     $('#current-date').textContent = new Intl.DateTimeFormat('zh-CN', {month:'long', day:'numeric', weekday:'long'}).format(new Date());
     $('#current-date').dateTime = lastDay;
@@ -253,12 +265,24 @@
       items: filtered, month: state.month, today: lastDay,
       onMonth: month => { state.month = month; render(); },
       onEdit: id => edit(id),
-      onNew: date => { if (state.loaded) edit(null, {expectedPublishDate: date}); }
+      onNew: editable && state.loaded ? date => edit(null, {expectedPublishDate: date}) : null
     });
   }
 
   if (cloud) {
-    $('#workspace-label').textContent = '团队工作区';
+    // The shared gate rechecks access after sign-in, on focus and every 30 seconds.
+    new MutationObserver(() => {
+      const next = currentAccess();
+      if (mode === next) return;
+      mode = next;
+      ++loadRevision;
+      dragged = null;
+      document.querySelector('.vp-editor[open]')?.close();
+      state.items = [];
+      state.loaded = false;
+      render();
+      if (mode) void refresh();
+    }).observe(document.documentElement, {attributes: true, attributeFilter: ['data-access']});
     $('#workspace-link').href = '/';
     $('#workspace-link').textContent = '返回工具首页';
     setInterval(() => {
@@ -268,7 +292,16 @@
   $('#new-video').onclick = () => edit(null);
   $('#retry').onclick = refresh;
   document.querySelectorAll('[data-view]').forEach(button => {
-    button.onclick = () => { state.view = button.dataset.view; render(); };
+    button.onclick = () => {
+      const view = button.dataset.view;
+      if (state.view === view) return;
+      const url = new URL(location.href);
+      if (view === 'calendar') url.searchParams.set('view', view);
+      else url.searchParams.delete('view');
+      history.replaceState(history.state, '', url);
+      state.view = view;
+      render();
+    };
   });
   document.querySelectorAll('[data-type]').forEach(button => {
     button.onclick = () => { state.type = button.dataset.type; render(); };
@@ -278,5 +311,5 @@
   window.addEventListener('focus', refresh);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
   render();
-  void refresh();
+  if (!cloud || mode || !videos) void refresh();
 })();

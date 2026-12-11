@@ -76,7 +76,7 @@ VIDEO_CLOUD_HEAD = """<link rel="stylesheet" href="/access/access.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
   <script src="/access/config.js"></script>
   <script src="/access/common.js"></script>
-  <script src="/access/gate.js" data-app="admin"></script>
+  <script src="/access/gate.js" data-app="video-production"></script>
   <script defer src="cloud.js"></script>"""
 
 

@@ -195,5 +195,46 @@
     fields.title.focus({ preventScroll: true });
   }
 
-  window.ProductionEditor = { open };
+  function view(item, trigger = document.activeElement) {
+    if (document.querySelector('.vp-editor[open]')) return;
+    const dialog = document.createElement('dialog');
+    dialog.className = 'vp-editor';
+    dialog.setAttribute('aria-labelledby', 'vp-detail-heading');
+    dialog.innerHTML = `
+      <div class="ve-form">
+        <header class="ve-heading">
+          <h2 id="vp-detail-heading">视频详情</h2>
+          <button type="button" class="ve-close" aria-label="关闭详情">×</button>
+        </header>
+        <div class="ve-fields">
+          <h3 class="ve-detail-title"></h3>
+          <dl class="ve-details"></dl>
+        </div>
+      </div>`;
+    dialog.querySelector('.ve-detail-title').textContent = item.title;
+    const details = dialog.querySelector('.ve-details');
+    function add(label, value) {
+      const term = document.createElement('dt');
+      term.textContent = label;
+      const detail = document.createElement('dd');
+      detail.textContent = value;
+      details.append(term, detail);
+    }
+    add('内容类型', item.type);
+    add('制作状态', item.status);
+    for (const step of window.productionMilestoneRows(item)) {
+      add(step.label, [step.date, step.state].filter(Boolean).join(' · '));
+    }
+    if (item.notes) add('制作备注', item.notes);
+    dialog.querySelector('.ve-close').onclick = () => dialog.close();
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      const returnTo = trigger?.isConnected ? trigger : document.querySelector('[data-view][aria-pressed="true"]');
+      returnTo?.focus({preventScroll: true});
+    }, {once: true});
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
+  window.ProductionEditor = { open, view };
 })();

@@ -7,13 +7,20 @@
     ...milestones.flatMap(({date, state}) => [date, state])].join(',');
   const pageSize = 500;
 
-  async function table() {
+  function accessMode() {
+    const access = window.InternalAccess?.access;
+    if (document.documentElement.dataset.access !== 'ready' || !access?.allowed ||
+        !access.apps?.includes('video-production')) return null;
+    return access.role === 'admin' ? 'edit' : 'read';
+  }
+
+  async function table(write = false) {
     const access = window.InternalAccess;
     if (!access) throw new Error('统一登录组件加载失败，请刷新页面。');
     await access.ready;
-    if (document.documentElement.dataset.access !== 'ready' || !access.access?.allowed || access.access.role !== 'admin') {
-      throw new Error('请使用已获授权的管理员账号登录。');
-    }
+    const mode = accessMode();
+    if (!mode) throw new Error('当前账号没有制作台访问权限。');
+    if (write && mode !== 'edit') throw new Error('仅管理员可以修改视频记录。');
     return access.client.from(tableName);
   }
 
@@ -69,16 +76,16 @@
       if (publish && progress === '不涉及') values.publishDate = null;
     }
     if (values.publishDate) values.publishState = '已完成';
-    const videos = await table();
+    const videos = await table(true);
     if (!item.id) return result(await videos.insert(values).select(fields + ',created_at').single());
     return changed(await videos.update(values).eq('id', item.id).eq('version', item.version)
       .select(fields + ',created_at').maybeSingle());
   }
 
   async function remove(item) {
-    const videos = await table();
+    const videos = await table(true);
     changed(await videos.delete().eq('id', item.id).eq('version', item.version).select('id').maybeSingle());
   }
 
-  window.ProductionCloud = { list, save, remove };
+  window.ProductionCloud = { accessMode, list, save, remove };
 })();

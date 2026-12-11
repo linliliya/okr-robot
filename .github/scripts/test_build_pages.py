@@ -50,7 +50,7 @@ class PublishScheduleTests(unittest.TestCase):
     def published_files(self):
         return {p.relative_to(self.output).as_posix() for p in self.output.rglob("*") if p.is_file()}
 
-    def test_video_board_publishes_admin_cloud_entry_and_browser_assets(self):
+    def test_video_board_publishes_gated_cloud_entry_and_browser_assets(self):
         for name in ("server.py", "启动制作看板.command", "videos.sqlite3"):
             (self.video / name).write_text("local only")
         self.assemble()
@@ -58,7 +58,7 @@ class PublishScheduleTests(unittest.TestCase):
         self.assertEqual({p.name for p in output.iterdir()}, {"index.html", *publisher.VIDEO_ASSETS})
         html = (output / "index.html").read_text()
         self.assertIn('data-access="pending" data-storage="cloud"', html)
-        self.assertIn('src="/access/gate.js" data-app="admin"', html)
+        self.assertIn('src="/access/gate.js" data-app="video-production"', html)
         self.assertRegex(html, r'src="cloud\.js\?v=[0-9a-f]{12}"')
         self.assertNotIn("production-cloud", html)
 

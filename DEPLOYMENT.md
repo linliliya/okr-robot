@@ -62,6 +62,8 @@ OKR 通知及其他工具的业务数据保持原样。
 
 ## 短视频制作台
 
-[正式看板](https://internal.aurange.cn/video-production/) 使用统一登录和 Supabase。首页「业务工作台」向管理员显示入口。权限由现有管理员名单和表的行级策略共同控制。
+[正式看板](https://internal.aurange.cn/video-production/) 使用统一登录和 Supabase。管理员可管理视频，获准观看的员工可用已有账号在「业务工作台」进入看板和日历。数据库行级策略分别控制读取和写入。
 
-安装时先配置统一账号，再依次应用[制作台数据库迁移](access/migrations/20261211112303_video_production_board.sql)、[商单环节与发布排期迁移](access/migrations/20261211130100_optional_video_production_milestones.sql)和[移除视频确认迁移](access/migrations/20261211130952_retire_video_confirmation.sql)。Pages 工作流会将前端组装为团队版。正式版记录存放在 `public.video_production_videos`，本机启动器继续使用 SQLite。两处记录分别保存。
+安装时先配置统一账号，再依次应用[制作台数据库迁移](access/migrations/20261211112303_video_production_board.sql)、[商单环节与发布排期迁移](access/migrations/20261211130100_optional_video_production_milestones.sql)、[移除视频确认迁移](access/migrations/20261211130952_retire_video_confirmation.sql)和[只读授权迁移](access/migrations/20261211133141_video_production_viewers.sql)。Pages 工作流会将前端组装为团队版。正式版记录存放在 `public.video_production_videos`，本机启动器继续使用 SQLite。两处记录分别保存。
+
+员工观看名单存放在私有表 `app_private.video_production_viewers`。授权时绑定已有统一账号的用户 ID，该账号还须在有效员工名单中。

@@ -27,7 +27,7 @@ test('page gate hides unauthorized systems and never unlocks on network failure'
 test('database allowlist, role isolation, session revocation and email identity protections',async t=>{
  const pg=new PGlite();const ids=['00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000003','00000000-0000-0000-0000-000000000004'];
  try{
- await pg.exec(`create role anon;create role authenticated;create schema auth;create schema storage;
+ await pg.exec(`create role anon;create role authenticated;create role service_role;create schema auth;create schema storage;
  create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,banned_until timestamptz,is_anonymous boolean default false);
  create table auth.refresh_tokens(user_id varchar,revoked boolean default false);create table auth.sessions(user_id uuid,not_after timestamptz);
  create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
@@ -55,6 +55,55 @@ test('database allowlist, role isolation, session revocation and email identity 
  await as(ids[2]);assert.equal((await rpc('my_app_access')).role,'staff');assert.equal((await pg.query('select * from skills')).rows.length,1);
  assert.equal((await pg.query('select * from camp_cohorts')).rows.length,0);assert.equal((await pg.query('select * from sales_scripts')).rows.length,0);
  assert.deepEqual((await rpc('schedule_snapshot',['ai'])).camps,[]);await assert.rejects(rpc('list_staff_access'),e=>e.code==='42501');await assert.rejects(rpc('set_staff_access',['new@example.test','analyst',true]),e=>e.code==='42501');
+ await t.test('video board viewers can read with their staff account while writes stay administrator-only',async()=>{
+  await pg.exec('reset role');
+  await pg.exec(read('migrations/20261211112303_video_production_board.sql'));
+  const viewerMigration = fs.readdirSync(path.join(__dirname,'../migrations')).find(name => name.endsWith('_video_production_viewers.sql'));
+  await pg.exec(read('migrations/' + viewerMigration));
+
+  await as(ids[0]);
+  assert.equal(await rpc('has_app_access',['video-production']),true);
+  const createVideo = () => pg.query("insert into public.video_production_videos(title,type,status) values ('示例','日常','规划中') returning id");
+  const video = (await createVideo()).rows[0].id;
+  const readVideos = () => pg.query('select id from public.video_production_videos');
+  const editVideo = () => pg.query("update public.video_production_videos set notes='修改' where id=$1 returning id",[video]);
+  const removeVideo = () => pg.query('delete from public.video_production_videos where id=$1 returning id',[video]);
+
+  await as(ids[1]);
+  assert.equal(await rpc('has_app_access',['video-production']),false);
+  assert.deepEqual((await readVideos()).rows,[]);
+  await as(ids[2]);
+  const originalAccess = await rpc('my_app_access');
+  assert.equal(originalAccess.apps.includes('video-production'),false);
+  assert.deepEqual((await readVideos()).rows,[]);
+  await pg.exec('reset role');
+  await pg.query('insert into app_private.video_production_viewers(user_id) values ($1)',[ids[2]]);
+  await pg.exec(read('setup.sql'));
+  await as(ids[2]);
+  assert.deepEqual(await rpc('my_app_access'),{...originalAccess,apps:[...originalAccess.apps,'video-production']});
+  assert.deepEqual((await readVideos()).rows,[{id:video}]);
+  await assert.rejects(pg.query('select user_id from app_private.video_production_viewers'),e=>e.code==='42501');
+  await assert.rejects(createVideo(),e=>e.code==='42501');
+  assert.deepEqual((await editVideo()).rows,[]);
+  assert.deepEqual((await removeVideo()).rows,[]);
+
+  await as('','anon');
+  await assert.rejects(readVideos(),e=>e.code==='42501');
+  await pg.exec('reset role');
+  await pg.query('update app_private.staff_access set active=false where email=$1',['staff@example.test']);
+  await as(ids[2]);
+  assert.equal(await rpc('has_app_access',['video-production']),false);
+  assert.deepEqual((await readVideos()).rows,[]);
+  await pg.exec('reset role');
+  await pg.query('delete from app_private.video_production_viewers where user_id=$1',[ids[2]]);
+  await pg.query('update app_private.staff_access set active=true where email=$1',['staff@example.test']);
+  await as(ids[2]);
+  assert.deepEqual(await rpc('my_app_access'),originalAccess);
+  assert.deepEqual((await readVideos()).rows,[]);
+  await as(ids[0]);
+  assert.deepEqual((await editVideo()).rows,[{id:video}]);
+  assert.deepEqual((await removeVideo()).rows,[{id:video}]);
+ });
  await t.test('exam week upgrade preserves team schedules, legacy clients and staff access',async()=>{
   const migration=read('migrations/20261204_schedule_exam_week.sql');
   const upgrade=async()=>{

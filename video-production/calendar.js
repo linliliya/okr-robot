@@ -120,10 +120,8 @@
       }
       const agendaHeader = element('div', 'vp-cal-agenda-head');
       const day = Number(date.slice(-2));
-      agendaHeader.append(
-        element('h3', '', monthNumber + ' 月 ' + day + ' 日'),
-        button('vp-cal-agenda-new', '＋ 新建视频', date + ' 新建视频', () => onNew(date))
-      );
+      agendaHeader.append(element('h3', '', monthNumber + ' 月 ' + day + ' 日'));
+      if (onNew) agendaHeader.append(button('vp-cal-agenda-new', '＋ 新建视频', date + ' 新建视频', () => onNew(date)));
       agenda.replaceChildren(agendaHeader);
       const dayEvents = events.get(date) || [];
       for (const event of dayEvents) agenda.append(eventButton(event, date, onEdit));
@@ -150,7 +148,8 @@
       const dateNumber = element('time', 'vp-cal-number', day);
       dateNumber.dateTime = date;
       if (isToday) dateNumber.setAttribute('aria-current', 'date');
-      row.append(dateNumber, button('vp-cal-add', '＋', date + ' 新建视频', () => onNew(date)));
+      row.append(dateNumber);
+      if (onNew) row.append(button('vp-cal-add', '＋', date + ' 新建视频', () => onNew(date)));
       cell.append(row);
 
       const mobileButton = button('vp-cal-mobile-day', '', date + '，' + dayEvents.length + ' 项安排', () => selectDay(date));

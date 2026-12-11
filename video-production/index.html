@@ -37,7 +37,7 @@
 <main class="frame">
   <section class="hero" aria-label="制作概览">
     <div><h1>短视频制作台</h1><p class="local-label"><span></span><b id="workspace-label">本机工作区</b><a id="workspace-link" href="https://internal.aurange.cn/video-production/">打开团队版</a></p></div>
-    <button class="primary" id="new-video" type="button" disabled><svg class="icon"><use href="#i-plus"/></svg>新建视频</button>
+    <button class="primary" id="new-video" type="button" hidden disabled><svg class="icon"><use href="#i-plus"/></svg>新建视频</button>
   </section>
   <section class="metrics" aria-label="全部视频统计">
     <div class="metric active-stat"><div><span>制作中</span><strong id="count-active">—</strong></div><svg class="stat-icon"><use href="#i-stack"/></svg></div>
@@ -58,7 +58,7 @@
     </div>
     <div id="error-box" role="alert" hidden><span></span><button type="button" id="retry">重新加载</button></div>
     <div id="board-panel">
-      <div class="section-line"><h2>制作流程</h2><span class="hint"><svg class="icon"><use href="#i-move"/></svg><span class="pointer-help">拖动卡片可更新进度</span><span class="touch-help">点开卡片可修改进度</span></span></div>
+      <div class="section-line"><h2>制作流程</h2><span class="hint" id="editing-hint" hidden><svg class="icon"><use href="#i-move"/></svg><span class="pointer-help">拖动卡片可更新进度</span><span class="touch-help">点开卡片可修改进度</span></span></div>
       <div id="board" class="board" role="region" aria-label="视频进度看板" tabindex="0"></div>
     </div>
     <div id="calendar-panel" hidden></div>
