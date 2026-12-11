@@ -55,8 +55,11 @@
   opacity: 0;
 }
 .vp-cal-cell:hover .vp-cal-add, .vp-cal-cell:focus-within .vp-cal-add { opacity: 1; }
-.vp-cal-commercial { --event-bg: #f9ede0; --event-ink: #874f23; --event-dot: #c88b51; }
-.vp-cal-everyday { --event-bg: #eaf0e7; --event-ink: #375e48; --event-dot: #6c9376; }
+.vp-cal [data-stage="outlineDate"] { --event-bg: #e7f0ff; --event-ink: #244e81; --event-dot: #437ebd; }
+.vp-cal [data-stage="scriptDate"] { --event-bg: #efe9fc; --event-ink: #5c4084; --event-dot: #8a67bb; }
+.vp-cal [data-stage="videoDate"] { --event-bg: #fbe7ee; --event-ink: #873957; --event-dot: #b6537b; }
+.vp-cal [data-stage="expectedPublishDate"] { --event-bg: #fff1d6; --event-ink: #77501d; --event-dot: #ae7721; }
+.vp-cal [data-stage="publishDate"] { --event-bg: #e1f3e9; --event-ink: #245e42; --event-dot: #36865e; }
 .vp-cal-event {
   display: flex;
   flex-direction: column;
@@ -67,7 +70,7 @@
   margin-top: 4px;
   padding: 4px 6px;
   border: 0;
-  border-left: 2px solid var(--event-dot);
+  border-left: 3px solid var(--event-dot);
   border-radius: 4px;
   background: var(--event-bg);
   color: var(--event-ink);
@@ -77,8 +80,22 @@
 .vp-cal-event:hover { box-shadow: inset 0 0 0 1px var(--event-dot); }
 .vp-cal-event-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 1px 4px; }
 .vp-cal-event-kind { flex: none; font-size: 11px; font-weight: 630; }
-.vp-cal-event-title { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vp-cal-legend { gap: 15px; padding: 10px 14px; color: #68746c; font-size: 12px; }
+.vp-cal-event-detail { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
+.vp-cal-event-type { flex: none; font-size: 10px; }
+.vp-cal-event-title { min-width: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vp-cal-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 18px 12px; }
+.vp-cal-legend { flex-wrap: wrap; gap: 5px 14px; color: #54635a; font-size: 12px; }
+.vp-cal-filter {
+  display: inline-flex; align-items: center; gap: 6px; flex: none;
+  padding: 6px 10px; border: 1px solid #ccd4ca; border-radius: 6px;
+  color: #45594d; background: #fff; font-size: 12px;
+}
+.vp-cal-filter::before {
+  content: ''; display: inline-grid; place-content: center;
+  width: 13px; height: 13px; border: 1px solid #809287; border-radius: 3px;
+}
+.vp-cal-filter[aria-pressed="true"] { border-color: #7e9c87; color: #28523d; background: #edf5ef; }
+.vp-cal-filter[aria-pressed="true"]::before { content: '✓'; background: #366a50; color: white; border-color: #366a50; line-height: 1; }
 .vp-cal-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .vp-cal-legend span::before { content: ''; width: 8px; height: 8px; border-radius: 2px; background: var(--event-dot); }
 .vp-cal-mobile-day, .vp-cal-agenda { display: none; }
@@ -87,7 +104,9 @@
   .vp-cal-head { padding: 12px; }
   .vp-cal-weekday, .vp-cal-outside { text-align: center; }
   .vp-cal-weekday { padding: 6px 1px; }
-  .vp-cal-cell { min-height: 48px; padding: 0; }
+  .vp-cal-controls { padding: 0 12px 10px; }
+  .vp-cal-legend { gap: 4px 9px; }
+  .vp-cal-cell { min-height: 56px; padding: 0; }
   .vp-cal-outside { padding-top: 5px; }
   .vp-cal-day-head, .vp-cal-cell > .vp-cal-event { display: none; }
   .vp-cal-mobile-day {
@@ -97,13 +116,15 @@
     gap: 1px;
     width: 100%;
     height: 100%;
-    min-height: 48px;
+    min-height: 56px;
     padding: 5px 0 3px;
     border: 0;
     background: white;
     color: inherit;
   }
   .vp-cal-mobile-day[aria-pressed="true"] { background: #eff4ed; box-shadow: inset 0 0 0 2px #7c9c84; }
+  .vp-cal-markers { display: flex; justify-content: center; gap: 2px; margin-top: 2px; }
+  .vp-cal-marker { width: 5px; height: 5px; border-radius: 50%; background: var(--event-dot); }
   .vp-cal-count { min-width: 14px; padding: 0 3px; border-radius: 8px; background: #e6eae1; color: #425845; font-size: 10px; line-height: 13px; }
   .vp-cal-agenda { display: block; padding: 14px 12px 4px; }
   .vp-cal-agenda-head { margin-bottom: 8px; }

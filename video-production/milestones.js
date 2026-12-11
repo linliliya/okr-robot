@@ -13,21 +13,21 @@ window.productionMilestoneRows = function (item) {
     const date = item[milestone.date];
     const state = commercial ? item[milestone.state] || '待完成' : '';
     if (milestone.date !== 'expectedPublishDate') {
-      if (commercial) rows.push({ label: milestone.label, date, state });
+      if (commercial) rows.push({ field: milestone.date, label: milestone.label, date, state });
       continue;
     }
 
     if (state === '不涉及') {
-      rows.push({ label: '发布', date: null, state });
+      rows.push({ field: 'expectedPublishDate', label: '发布', date: null, state });
       continue;
     }
     const actual = item.publishDate;
     if (date && date === actual) {
-      rows.push({ label: '预期/实际发布', date, state });
+      rows.push({ field: 'publishDate', label: '预期/实际发布', date, state });
       continue;
     }
-    if (date || (commercial && !actual)) rows.push({ label: '预期发布', date, state });
-    if (actual) rows.push({ label: '实际发布', date: actual, state });
+    if (date || (commercial && !actual)) rows.push({ field: 'expectedPublishDate', label: '预期发布', date, state });
+    if (actual) rows.push({ field: 'publishDate', label: '实际发布', date: actual, state });
   }
   return rows;
 };

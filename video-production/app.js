@@ -142,17 +142,13 @@
       element('strong', 'video-title', item.title));
     const dates = element('span', 'card-dates');
     for (const entry of window.productionMilestoneRows(item)) {
+      if (!entry.date || entry.state === '不涉及') continue;
       const row = element('span', 'card-date');
       const detail = element('span', 'card-date-detail');
-      detail.append(element('span', 'card-date-label', entry.label));
-      if (entry.date && entry.state !== '不涉及') {
-        const time = element('time', '', entry.date.slice(5).replace('-', '/'));
-        time.dateTime = entry.date;
-        time.title = entry.date;
-        detail.append(time);
-      } else if (entry.state !== '不涉及') {
-        detail.append(element('span', 'card-date-missing', entry.state === '已完成' ? '未填日期' : '日期待定'));
-      }
+      const time = element('time', '', entry.date.slice(5).replace('-', '/'));
+      time.dateTime = entry.date;
+      time.title = entry.date;
+      detail.append(element('span', 'card-date-label', entry.label), time);
       row.append(detail);
       if (entry.state) {
         const badge = element('span', 'milestone-state', entry.state);

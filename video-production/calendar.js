@@ -2,6 +2,10 @@
   'use strict';
 
   const selectedDates = new WeakMap();
+  const pendingOnlyCalendars = new WeakSet();
+  const legendStages = window.productionMilestones.map(({date, label}) =>
+    [date, date === 'expectedPublishDate' ? '预期发布' : label]);
+  legendStages.push(['publishDate', '实际发布']);
   const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -33,10 +37,8 @@
   function eventButton(event, date, onEdit) {
     const { item, label, state } = event;
     const description = [date, item.type, label, state, item.title, item.status].filter(Boolean).join(' · ');
-    const node = button(
-      'vp-cal-event ' + (item.type === '商单' ? 'vp-cal-commercial' : 'vp-cal-everyday'),
-      '', description, () => onEdit(item.id)
-    );
+    const node = button('vp-cal-event', '', description, () => onEdit(item.id));
+    node.dataset.stage = event.field;
     const heading = element('span', 'vp-cal-event-heading');
     heading.append(element('span', 'vp-cal-event-kind', label));
     if (state) {
@@ -44,11 +46,15 @@
       badge.dataset.state = state;
       heading.append(badge);
     }
-    node.append(heading, element('span', 'vp-cal-event-title', item.title));
+    const detail = element('span', 'vp-cal-event-detail');
+    detail.append(element('span', 'vp-cal-event-title', item.title), element('span', 'vp-cal-event-type', item.type));
+    node.append(heading, detail);
     return node;
   }
 
-  function render(host, { items, month, today, onMonth, onEdit, onNew }) {
+  function render(host, options) {
+    const { items, month, today, onMonth, onEdit, onNew } = options;
+    const hideCompleted = pendingOnlyCalendars.has(host);
     const [year, monthNumber] = month.split('-').map(Number);
     const days = calendarDate(year, monthNumber, 0).getUTCDate();
     const leadingCells = (calendarDate(year, monthNumber - 1, 1).getUTCDay() + 6) % 7;
@@ -57,6 +63,8 @@
       for (const entry of window.productionMilestoneRows(item)) {
         const { date } = entry;
         if (entry.state === '不涉及' || !date || date.slice(0, 7) !== month) continue;
+        const completed = item.type === '商单' ? entry.state === '已完成' : Boolean(item.publishDate || item.status === '已上线');
+        if (hideCompleted && completed) continue;
         if (!events.has(date)) events.set(date, []);
         events.get(date).push({ ...entry, item });
       }
@@ -81,6 +89,24 @@
     nav.append(monthButton(-1, '上个月', '‹'), current, monthButton(1, '下个月', '›'));
     head.append(heading, nav);
 
+    const controls = element('div', 'vp-cal-controls');
+    const legend = element('div', 'vp-cal-legend');
+    legend.setAttribute('role', 'group');
+    legend.setAttribute('aria-label', '环节颜色');
+    for (const [field, label] of legendStages) {
+      const key = element('span', '', label);
+      key.dataset.stage = field;
+      legend.append(key);
+    }
+    const filter = button('vp-cal-filter', '隐藏已完成', '隐藏已完成', () => {
+      if (hideCompleted) pendingOnlyCalendars.delete(host);
+      else pendingOnlyCalendars.add(host);
+      render(host, options);
+      host.querySelector('.vp-cal-filter').focus({ preventScroll: true });
+    });
+    filter.setAttribute('aria-pressed', String(hideCompleted));
+    controls.append(legend, filter);
+
     const grid = element('div', 'vp-cal-grid');
     for (const day of weekdays) grid.append(element('div', 'vp-cal-weekday', '周' + day));
     const dayButtons = new Map();
@@ -101,7 +127,7 @@
       agenda.replaceChildren(agendaHeader);
       const dayEvents = events.get(date) || [];
       for (const event of dayEvents) agenda.append(eventButton(event, date, onEdit));
-      if (!dayEvents.length) agenda.append(element('p', 'vp-cal-empty', '当天没有交付或上线安排'));
+      if (!dayEvents.length) agenda.append(element('p', 'vp-cal-empty', hideCompleted ? '当天没有待完成的安排' : '当天没有交付或上线安排'));
     }
 
     const totalCells = Math.ceil((leadingCells + days) / 7) * 7;
@@ -130,7 +156,19 @@
       const mobileButton = button('vp-cal-mobile-day', '', date + '，' + dayEvents.length + ' 项安排', () => selectDay(date));
       mobileButton.append(element('span', 'vp-cal-number', day));
       if (isToday) mobileButton.setAttribute('aria-current', 'date');
-      if (dayEvents.length) mobileButton.append(element('span', 'vp-cal-count', dayEvents.length));
+      if (dayEvents.length) {
+        mobileButton.append(element('span', 'vp-cal-count', dayEvents.length));
+        const markers = element('span', 'vp-cal-markers');
+        markers.setAttribute('aria-hidden', 'true');
+        const dayStages = new Set(dayEvents.map(event => event.field));
+        for (const [field] of legendStages) {
+          if (!dayStages.has(field)) continue;
+          const dot = element('span', 'vp-cal-marker');
+          dot.dataset.stage = field;
+          markers.append(dot);
+        }
+        mobileButton.append(markers);
+      }
       dayButtons.set(date, mobileButton);
       cell.append(mobileButton);
       for (const event of dayEvents) cell.append(eventButton(event, date, onEdit));
@@ -140,9 +178,7 @@
     const firstEvent = [...events.keys()].sort()[0];
     const defaultDay = today.slice(0, 7) === month ? today : (firstEvent || month + '-01');
     selectDay(dayButtons.has(remembered) ? remembered : defaultDay);
-    const legend = element('div', 'vp-cal-legend');
-    legend.append(element('span', 'vp-cal-commercial', '商单'), element('span', 'vp-cal-everyday', '日常'));
-    panel.append(head, grid, agenda, legend);
+    panel.append(head, controls, grid, agenda);
     host.replaceChildren(panel);
   }
 
