@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="calendar.css">
   <link rel="stylesheet" href="editor.css">
+  <script defer src="milestones.js"></script>
   <!-- production-cloud -->
   <script defer src="calendar.js"></script>
   <script defer src="editor.js"></script>
@@ -41,7 +42,7 @@
   <section class="metrics" aria-label="全部视频统计">
     <div class="metric active-stat"><div><span>制作中</span><strong id="count-active">—</strong></div><svg class="stat-icon"><use href="#i-stack"/></svg></div>
     <div class="metric"><div><span>待上线</span><strong id="count-ready">—</strong></div><svg class="stat-icon"><use href="#i-send"/></svg></div>
-    <div class="metric deadline-stat"><div><span>本周商单交付</span><strong id="count-week">—</strong></div><svg class="stat-icon"><use href="#i-flag"/></svg></div>
+    <div class="metric deadline-stat"><div><span>本周商单待办</span><strong id="count-week">—</strong></div><svg class="stat-icon"><use href="#i-flag"/></svg></div>
     <div class="metric"><div><span>已上线</span><strong id="count-live">—</strong></div><svg class="stat-icon"><use href="#i-check"/></svg></div>
   </section>
   <section class="workspace" aria-label="制作进度">
@@ -64,7 +65,7 @@
     <div id="no-matches" hidden>没有符合条件的视频 <button type="button" id="clear-filters">清除筛选</button></div>
   </section>
   <section id="delivery-section" class="delivery">
-    <div class="section-line"><h2><svg class="icon"><use href="#i-flag"/></svg>近期商单交付</h2><span class="hint">未来 14 天</span></div>
+    <div class="section-line"><h2><svg class="icon"><use href="#i-flag"/></svg>近期商单待办</h2><span class="hint">未来 14 天</span></div>
     <div id="deliveries"></div>
   </section>
 </main>

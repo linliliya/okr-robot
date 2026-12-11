@@ -1,6 +1,7 @@
 """Assemble the existing site and the separately maintained AI schedule."""
 
 from html.parser import HTMLParser
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -70,7 +71,7 @@ button[onclick^="noteFromTask("] { display: none !important; }
     (destination / "index.html").write_text(html, encoding="utf-8")
 
 
-VIDEO_ASSETS = ("app.js", "app.css", "editor.js", "editor.css", "calendar.js", "calendar.css", "cloud.js")
+VIDEO_ASSETS = ("milestones.js", "app.js", "app.css", "editor.js", "editor.css", "calendar.js", "calendar.css", "cloud.js")
 VIDEO_CLOUD_HEAD = """<link rel="stylesheet" href="/access/access.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
   <script src="/access/config.js"></script>
@@ -94,7 +95,11 @@ def publish_video_production():
             if html.count(html_tag) != 1 or html.count(marker) != 1:
                 raise ValueError("Missing cloud entry point in short-video board")
             html = html.replace(html_tag, '<html lang="zh-CN" data-access="pending" data-storage="cloud">')
-            (destination / name).write_text(html.replace(marker, VIDEO_CLOUD_HEAD), encoding="utf-8")
+            html = html.replace(marker, VIDEO_CLOUD_HEAD)
+            for asset in VIDEO_ASSETS:
+                digest = hashlib.sha256((source / asset).read_bytes()).hexdigest()[:12]
+                html = html.replace(f'"{asset}"', f'"{asset}?v={digest}"')
+            (destination / name).write_text(html, encoding="utf-8")
         else:
             shutil.copy2(path, destination / name)
 

@@ -33,9 +33,9 @@ body:has(.vp-editor[open]) { overflow: hidden; }
 .ve-fields > * { flex-shrink: 0; }
 .vp-editor fieldset { min-inline-size: 0; margin: 0; }
 .ve-field { display: grid; gap: 7px; }
-.ve-field, .ve-type legend, .ve-deliveries legend { font-size: 14px; font-weight: 600; }
-.ve-field small { margin-left: 4px; font-size: 12px; color: #71786e; font-weight: 400; }
-.ve-field input, .ve-field select, .ve-field textarea, .ve-date input {
+.ve-field, .ve-type legend, .ve-deliveries legend, .ve-publication legend { font-size: 14px; font-weight: 600; }
+.ve-field small, .ve-fields legend small { margin-left: 4px; font-size: 12px; color: #71786e; font-weight: 400; }
+.ve-field input, .ve-field select, .ve-field textarea, .ve-step input, .ve-state {
   box-sizing: border-box; width: 100%; min-width: 0; min-height: 42px;
   padding: 9px 11px; border: 1px solid #cdd4ca; border-radius: 7px;
   color: #23332d; background: #fff; font-size: 15px; font-weight: 400;
@@ -53,8 +53,18 @@ body:has(.vp-editor[open]) { overflow: hidden; }
 .ve-choices input:focus-visible + span { outline: 3px solid #649c85; outline-offset: 2px; }
 .ve-deliveries { padding: 13px 15px 15px; border: 1px solid #e0c8a7; border-radius: 10px; background: #fcf8f1; }
 .ve-deliveries legend { padding: 0 4px; color: #86521f; }
-.ve-date { display: grid; grid-template-columns: 1fr minmax(0, 57%); gap: 8px; align-items: center; font-size: 13px; }
-.ve-date + .ve-date { margin-top: 9px; }
+.ve-step { display: grid; grid-template-columns: 4.1em minmax(0, 1fr) 6.4em; align-items: center; gap: 9px; font-size: 13px; }
+.ve-step + .ve-step { margin-top: 9px; }
+.vp-editor .ve-state { padding-inline: 6px; font-size: 13px; }
+.ve-state[data-value="已完成"] { color: #245344; border-color: #a7c6af; background: #eff6ed; }
+.ve-state[data-value="不涉及"] { color: #686e68; background: #f1f1ed; }
+.ve-fields input:disabled { color: #7c837b; background: #f1f1ed; opacity: .65; }
+.ve-publication { padding: 12px 15px 15px; border: 1px solid #d9dfd5; border-radius: 10px; }
+.ve-publication legend { padding: 0 4px; }
+.ve-publish-state { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 13px; }
+.ve-publish-state select { width: 6.4em; }
+.ve-publish-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ve-publish-dates label { font-size: 13px; font-weight: 500; }
 .ve-footer { border-top: 1px solid #dedfd7; padding-bottom: max(18px, env(safe-area-inset-bottom)); }
 .ve-actions, .ve-confirm { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
 .vp-editor [hidden] { display: none !important; }
@@ -72,5 +82,11 @@ body:has(.vp-editor[open]) { overflow: hidden; }
 @media (max-width: 480px) {
   .ve-heading, .ve-footer { padding-inline: 18px; }
   .ve-fields { padding: 18px; }
-  .ve-field input, .ve-field select, .ve-field textarea, .ve-date input { font-size: 16px; }
+  .ve-field input, .ve-field select, .ve-field textarea, .ve-step input, .ve-state { font-size: 16px; }
+}
+
+@media (max-width: 380px) {
+  .ve-step { grid-template-columns: minmax(0, 1fr) 6.4em; gap: 5px; }
+  .ve-step label { grid-column: 1 / -1; }
+  .ve-publish-dates { grid-template-columns: 1fr; }
 }

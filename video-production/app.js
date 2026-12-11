@@ -3,7 +3,6 @@
 
   const stages = ['规划中', '大纲中', '脚本中', '录音录屏中', '剪辑中', '待上线', '已上线'];
   const colors = ['#8e9a8e', '#c2955f', '#9283ab', '#779abb', '#bc8064', '#b6a254', '#608d72'];
-  const milestones = [['outlineDate', '大纲交付'], ['scriptDate', '脚本交付'], ['videoDate', '视频交付']];
   const $ = selector => document.querySelector(selector);
   const state = { items: [], loaded: false, view: 'board', type: '全部', search: '', month: dateKey().slice(0, 7) };
   const cloud = document.documentElement.dataset.storage === 'cloud';
@@ -142,14 +141,24 @@
     card.append(element('span', 'tag' + (item.type === '商单' ? ' business' : ''), item.type),
       element('strong', 'video-title', item.title));
     const dates = element('span', 'card-dates');
-    const fields = item.type === '商单' ? [...milestones, ['publishDate', '上线']] : [['publishDate', '上线']];
-    for (const [field, label] of fields) {
-      if (!item[field]) continue;
+    for (const entry of window.productionMilestoneRows(item)) {
       const row = element('span', 'card-date');
-      const time = element('time', '', item[field].slice(5).replace('-', '/'));
-      time.dateTime = item[field];
-      time.title = item[field];
-      row.append(element('span', '', label), time);
+      const detail = element('span', 'card-date-detail');
+      detail.append(element('span', 'card-date-label', entry.label));
+      if (entry.date && entry.state !== '不涉及') {
+        const time = element('time', '', entry.date.slice(5).replace('-', '/'));
+        time.dateTime = entry.date;
+        time.title = entry.date;
+        detail.append(time);
+      } else if (entry.state !== '不涉及') {
+        detail.append(element('span', 'card-date-missing', entry.state === '已完成' ? '未填日期' : '日期待定'));
+      }
+      row.append(detail);
+      if (entry.state) {
+        const badge = element('span', 'milestone-state', entry.state);
+        badge.dataset.state = entry.state;
+        row.append(badge);
+      }
       dates.append(row);
     }
     if (dates.childElementCount) card.append(dates);
@@ -197,23 +206,28 @@
     });
     board.scrollLeft = scroll;
   }
-  function deliveryDates(items) {
-    return items.filter(item => item.type === '商单').flatMap(item =>
-      milestones.map(([field, label]) => ({item, label, date: item[field]}))
-    ).filter(entry => entry.date).sort((a, b) => a.date.localeCompare(b.date));
+  function pendingDeliveries(items) {
+    const entries = [];
+    for (const item of items) {
+      if (item.type !== '商单') continue;
+      for (const entry of window.productionMilestoneRows(item)) {
+        if (entry.state === '待完成' && entry.date) entries.push({ ...entry, item });
+      }
+    }
+    return entries.sort((a, b) => a.date.localeCompare(b.date));
   }
   function renderSummary() {
     const items = state.items;
     const monday = -((new Date().getDay() + 6) % 7);
     const weekStart = relativeDay(monday), weekEnd = relativeDay(monday + 6);
-    const dates = deliveryDates(items);
+    const dates = pendingDeliveries(items);
     $('#count-active').textContent = items.filter(item => stages.indexOf(item.status) < 5).length;
     $('#count-ready').textContent = items.filter(item => item.status === '待上线').length;
     $('#count-week').textContent = dates.filter(entry => entry.date >= weekStart && entry.date <= weekEnd).length;
     $('#count-live').textContent = items.filter(item => item.status === '已上线').length;
     const list = $('#deliveries');
     list.replaceChildren();
-    const upcoming = dates.filter(entry => entry.date >= lastDay && entry.date <= relativeDay(13) && entry.item.status !== '已上线');
+    const upcoming = dates.filter(entry => entry.date >= lastDay && entry.date <= relativeDay(13));
     upcoming.forEach(({item, label, date}) => {
       const row = element('button', 'due-row');
       const time = element('time', '', date.slice(5).replace('-', '/'));
@@ -222,7 +236,7 @@
       row.onclick = () => edit(item.id, {}, row);
       list.append(row);
     });
-    if (!upcoming.length) list.append(element('p', 'empty-deliveries', '未来 14 天暂无商单交付安排'));
+    if (!upcoming.length) list.append(element('p', 'empty-deliveries', '未来 14 天暂无已排期的商单待办'));
   }
   function render() {
     lastDay = dateKey();
@@ -243,7 +257,7 @@
       items: filtered, month: state.month, today: lastDay,
       onMonth: month => { state.month = month; render(); },
       onEdit: id => edit(id),
-      onNew: date => { if (state.loaded) edit(null, {publishDate: date}); }
+      onNew: date => { if (state.loaded) edit(null, {expectedPublishDate: date}); }
     });
   }
 

@@ -18,13 +18,28 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 DEFAULT_DB = Path.home() / "Library/Application Support/Aurange/video-production/videos.sqlite3"
 STATUSES = ("规划中", "大纲中", "脚本中", "录音录屏中", "剪辑中", "待上线", "已上线")
-DELIVERIES = {"outlineDate": "大纲交付日期", "scriptDate": "脚本交付日期", "videoDate": "视频交付日期"}
-FIELDS = ("title", "type", "status", *DELIVERIES, "publishDate", "notes")
+DELIVERIES = {
+    "outlineDate": "大纲提交日期",
+    "scriptDate": "脚本提交日期",
+    "videoDate": "视频提交日期",
+    "confirmDate": "视频确认日期",
+}
+DATE_LABELS = {**DELIVERIES, "expectedPublishDate": "预期发布日", "publishDate": "实际发布日"}
+MILESTONES = {
+    "outlineState": ("outlineDate",),
+    "scriptState": ("scriptDate",),
+    "videoState": ("videoDate",),
+    "confirmState": ("confirmDate",),
+    "publishState": ("expectedPublishDate", "publishDate"),
+}
+PROGRESS = ("待完成", "已完成", "不涉及")
+FIELDS = ("title", "type", "status", *DATE_LABELS, *MILESTONES, "notes")
 ASSETS = {
     "index.html": "text/html",
     "app.js": "text/javascript",
     "editor.js": "text/javascript",
     "calendar.js": "text/javascript",
+    "milestones.js": "text/javascript",
     "app.css": "text/css",
     "editor.css": "text/css",
     "calendar.css": "text/css",
@@ -40,8 +55,9 @@ class RequestError(Exception):
 
 def initialize(db):
     db.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with closing(sqlite3.connect(db)) as conn:
+    with closing(sqlite3.connect(db)) as conn, conn:
         conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("BEGIN IMMEDIATE")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS videos (
                 id TEXT PRIMARY KEY,
@@ -56,10 +72,24 @@ def initialize(db):
                 notes TEXT NOT NULL
             )
         """)
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(videos)")}
+        for field in ("confirmDate", "expectedPublishDate", *MILESTONES):
+            if field not in columns:
+                default = "待完成" if field in MILESTONES else ""
+                conn.execute(f"ALTER TABLE videos ADD COLUMN {field} TEXT NOT NULL DEFAULT '{default}'")
+        if "expectedPublishDate" not in columns:
+            conn.execute("""
+                UPDATE videos SET expectedPublishDate = publishDate, publishDate = '', version = version + 1
+                WHERE status <> '已上线' AND publishDate <> ''
+            """)
+            conn.execute("""
+                UPDATE videos SET publishState = '已完成', version = version + 1
+                WHERE type = '商单' AND status = '已上线'
+            """)
 
 
 def validated_record(body):
-    values = {field: body.get(field, "") for field in FIELDS}
+    values = {field: body.get(field, "待完成" if field in MILESTONES else "") for field in FIELDS}
     if values["type"] not in ("商单", "日常"):
         raise RequestError(400, "请选择商单或日常。")
     if values["status"] not in STATUSES:
@@ -70,21 +100,28 @@ def validated_record(body):
         values[field] = values[field].strip()
     if not values["title"]:
         raise RequestError(400, "请填写视频标题。")
-    for field, label in {**DELIVERIES, "publishDate": "上线日期"}.items():
+    commercial = values["type"] == "商单"
+    for state, dates in MILESTONES.items():
+        if not commercial:
+            values[state] = "待完成"
+        if values[state] not in PROGRESS:
+            raise RequestError(400, "请选择有效的环节状态。")
+        if values[state] == "不涉及" or (not commercial and state != "publishState"):
+            for field in dates:
+                values[field] = ""
+    for field, label in DATE_LABELS.items():
         value = values[field]
-        if field in DELIVERIES and values["type"] == "日常":
+        if value in ("", None):
             values[field] = ""
             continue
-        if field == "publishDate" and value == "":
-            continue
-        if value == "":
-            raise RequestError(400, f"请填写{label}。")
         if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
             raise RequestError(400, f"{label}格式应为 YYYY-MM-DD。")
         try:
             date.fromisoformat(value)
         except ValueError as exc:
             raise RequestError(400, f"请填写有效的{label}。") from exc
+    if values["publishDate"]:
+        values["publishState"] = "已完成"
     return values
 
 
@@ -105,7 +142,16 @@ def write_record(conn, method, record_id, body):
 
     version = version_number(body)
     if method == "PUT":
-        record = validated_record(body)
+        # Older clients send only the fields that existed when they were opened.
+        # Read under the same lock as the version-checked update.
+        conn.execute("BEGIN IMMEDIATE")
+        conn.row_factory = sqlite3.Row
+        saved = conn.execute("SELECT * FROM videos WHERE id = ?", (record_id,)).fetchone()
+        if saved is None:
+            raise RequestError(404, "这条视频已被删除，请刷新页面。")
+        if saved["version"] != version:
+            raise RequestError(409, "这条视频已在其他页面更新，请刷新后核对最新内容。")
+        record = validated_record({**dict(saved), **body})
         assignments = ", ".join(f"{field} = ?" for field in FIELDS)
         changed = conn.execute(
             f"UPDATE videos SET {assignments}, version = version + 1 WHERE id = ? AND version = ?",

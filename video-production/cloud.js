@@ -2,7 +2,9 @@
   'use strict';
 
   const tableName = 'video_production_videos';
-  const fields = 'id,version,title,type,status,outlineDate,scriptDate,videoDate,publishDate,notes';
+  const milestones = window.productionMilestones;
+  const fields = ['id', 'version', 'title', 'type', 'status', 'notes', 'publishDate',
+    ...milestones.flatMap(({date, state}) => [date, state])].join(',');
   const pageSize = 500;
 
   async function table() {
@@ -57,11 +59,16 @@
     const commercial = item.type === '商单';
     const values = {
       title: item.title, type: item.type, status: item.status, notes: item.notes || '',
-      outlineDate: commercial ? item.outlineDate || null : null,
-      scriptDate: commercial ? item.scriptDate || null : null,
-      videoDate: commercial ? item.videoDate || null : null,
       publishDate: item.publishDate || null
     };
+    for (const {date, state} of milestones) {
+      const publish = state === 'publishState';
+      const progress = commercial ? item[state] || '待完成' : '待完成';
+      values[state] = progress;
+      values[date] = (commercial || publish) && progress !== '不涉及' ? item[date] || null : null;
+      if (publish && progress === '不涉及') values.publishDate = null;
+    }
+    if (values.publishDate) values.publishState = '已完成';
     const videos = await table();
     if (!item.id) return result(await videos.insert(values).select(fields + ',created_at').single());
     return changed(await videos.update(values).eq('id', item.id).eq('version', item.version)

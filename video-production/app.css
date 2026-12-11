@@ -77,7 +77,15 @@ h2 { font-size: 17px; letter-spacing: -.03em; font-weight: 660; }
 .tag.business { background: #f9ecdf; color: #945423; }
 .video-title { display: block; font-size: 14px; margin: 7px 0 2px; line-height: 1.5; overflow-wrap: anywhere; }
 .card-dates { display: grid; gap: 4px; border-top: 1px solid #edf0e9; padding-top: 8px; margin-top: 10px; }
-.card-date { display: flex; justify-content: space-between; gap: 4px; font-size: 11px; color: #647268; font-variant-numeric: tabular-nums; }
+.card-date { display: flex; align-items: baseline; justify-content: space-between; gap: 3px; font-size: 11px; color: #647268; font-variant-numeric: tabular-nums; }
+.card-date-detail { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; }
+.card-date-label { color: #435548; }
+.card-date time, .card-date-missing { white-space: nowrap; }
+.card-date-missing { color: #68746c; }
+.milestone-state { flex: none; border-radius: 4px; padding: 1px 4px; font-size: 10px; line-height: 1.4; font-weight: 550; white-space: nowrap; }
+.milestone-state[data-state="已完成"] { color: #2b6149; background: #e2f1e5; }
+.milestone-state[data-state="待完成"] { color: #7c551c; background: #fcf1d9; }
+.milestone-state[data-state="不涉及"] { color: #626b63; background: #edf0eb; }
 .delivery { margin: 17px 0 36px; border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; background: white; }
 .delivery .section-line { margin: 0 0 12px; }
 .delivery h2 { gap: 8px; font-size: 15px; }

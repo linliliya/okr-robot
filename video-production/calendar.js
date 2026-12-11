@@ -3,13 +3,6 @@
 
   const selectedDates = new WeakMap();
   const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
-  const milestones = [
-    ['outlineDate', '大纲交付'],
-    ['scriptDate', '脚本交付'],
-    ['videoDate', '视频交付'],
-    ['publishDate', '上线']
-  ];
-
   function element(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -38,13 +31,20 @@
   }
 
   function eventButton(event, date, onEdit) {
-    const { item, label } = event;
-    const description = [date, item.type, label, item.title, item.status].filter(Boolean).join(' · ');
+    const { item, label, state } = event;
+    const description = [date, item.type, label, state, item.title, item.status].filter(Boolean).join(' · ');
     const node = button(
       'vp-cal-event ' + (item.type === '商单' ? 'vp-cal-commercial' : 'vp-cal-everyday'),
       '', description, () => onEdit(item.id)
     );
-    node.append(element('span', 'vp-cal-event-kind', label), element('span', 'vp-cal-event-title', item.title));
+    const heading = element('span', 'vp-cal-event-heading');
+    heading.append(element('span', 'vp-cal-event-kind', label));
+    if (state) {
+      const badge = element('span', 'milestone-state', state);
+      badge.dataset.state = state;
+      heading.append(badge);
+    }
+    node.append(heading, element('span', 'vp-cal-event-title', item.title));
     return node;
   }
 
@@ -53,13 +53,12 @@
     const days = calendarDate(year, monthNumber, 0).getUTCDate();
     const leadingCells = (calendarDate(year, monthNumber - 1, 1).getUTCDay() + 6) % 7;
     const events = new Map();
-    for (const [field, label] of milestones) {
-      for (const item of items) {
-        const date = item[field];
-        if (!date || date.slice(0, 7) !== month) continue;
-        if (item.type !== '商单' && field !== 'publishDate') continue;
+    for (const item of items) {
+      for (const entry of window.productionMilestoneRows(item)) {
+        const { date } = entry;
+        if (entry.state === '不涉及' || !date || date.slice(0, 7) !== month) continue;
         if (!events.has(date)) events.set(date, []);
-        events.get(date).push({ item, label });
+        events.get(date).push({ ...entry, item });
       }
     }
 

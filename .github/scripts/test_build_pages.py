@@ -59,7 +59,7 @@ class PublishScheduleTests(unittest.TestCase):
         html = (output / "index.html").read_text()
         self.assertIn('data-access="pending" data-storage="cloud"', html)
         self.assertIn('src="/access/gate.js" data-app="admin"', html)
-        self.assertIn('src="cloud.js"', html)
+        self.assertRegex(html, r'src="cloud\.js\?v=[0-9a-f]{12}"')
         self.assertNotIn("production-cloud", html)
 
     def test_existing_four_file_schedule(self):
