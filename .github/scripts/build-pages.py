@@ -70,6 +70,35 @@ button[onclick^="noteFromTask("] { display: none !important; }
     (destination / "index.html").write_text(html, encoding="utf-8")
 
 
+VIDEO_ASSETS = ("app.js", "app.css", "editor.js", "editor.css", "calendar.js", "calendar.css", "cloud.js")
+VIDEO_CLOUD_HEAD = """<link rel="stylesheet" href="/access/access.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
+  <script src="/access/config.js"></script>
+  <script src="/access/common.js"></script>
+  <script src="/access/gate.js" data-app="admin"></script>
+  <script defer src="cloud.js"></script>"""
+
+
+def publish_video_production():
+    source = ROOT / "video-production"
+    destination = SITE / "video-production"
+    destination.mkdir()
+    for name in ("index.html", *VIDEO_ASSETS):
+        path = source / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Missing short-video board asset: {name}")
+        if name == "index.html":
+            html = path.read_text(encoding="utf-8")
+            html_tag = '<html lang="zh-CN">'
+            marker = "<!-- production-cloud -->"
+            if html.count(html_tag) != 1 or html.count(marker) != 1:
+                raise ValueError("Missing cloud entry point in short-video board")
+            html = html.replace(html_tag, '<html lang="zh-CN" data-access="pending" data-storage="cloud">')
+            (destination / name).write_text(html.replace(marker, VIDEO_CLOUD_HEAD), encoding="utf-8")
+        else:
+            shutil.copy2(path, destination / name)
+
+
 def assemble():
     versions = {
         "portal": git("rev-parse", "HEAD"),
@@ -97,7 +126,7 @@ def assemble():
     if SITE.exists():
         shutil.rmtree(SITE)
     SITE.mkdir()
-    excluded = {".github", ".gitignore", ".gitmodules", "DEPLOYMENT.md", "ai-camp-schedule"}
+    excluded = {".github", ".gitignore", ".gitmodules", "DEPLOYMENT.md", "ai-camp-schedule", "video-production"}
     tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
     for name in filter(None, tracked):
         relative = Path(name)
@@ -117,6 +146,7 @@ def assemble():
         shutil.copy2(source, destination)
 
     publish_schedule()
+    publish_video_production()
     (SITE / ".nojekyll").touch()
     (SITE / "deployment.json").write_text(json.dumps(versions) + "\n")
     print(json.dumps(versions))

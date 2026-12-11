@@ -59,3 +59,9 @@ OKR 通知及其他工具的业务数据保持原样。
 ## 账号权限发布
 
 先应用 `access/setup.sql` 并录入授权名单，再发布主站的登录和权限入口。AI 排期引用主站 `/access/` 资源，需等主站上线后合并 AI 排期更新。注册保持无需邮箱验证。账号名单只存云端私有表，名单管理入口只对管理员开放。
+
+## 短视频制作台
+
+[正式看板](https://internal.aurange.cn/video-production/) 使用统一登录和 Supabase。首页「业务工作台」向管理员显示入口。权限由现有管理员名单和表的行级策略共同控制。
+
+安装时先配置统一账号，再应用[制作台数据库迁移](access/migrations/20261211112303_video_production_board.sql)。Pages 工作流会将前端组装为团队版。正式版记录存放在 `public.video_production_videos`，本机启动器继续使用 SQLite。两处记录分别保存。

@@ -59,3 +59,11 @@ camp-schedule/node_modules/
 # Shared account access
 !access/
 !access/**
+
+# 短视频制作台（本机启动器和团队网页版）
+!video-production/
+!video-production/*.html
+!video-production/*.js
+!video-production/*.css
+!video-production/*.py
+!video-production/*.command

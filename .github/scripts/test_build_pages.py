@@ -25,6 +25,12 @@ class PublishScheduleTests(unittest.TestCase):
         self.site = self.root / "_site"
         self.output = self.site / self.source.name
         self.source.mkdir()
+        self.video = self.root / "video-production"
+        self.video.mkdir()
+        (self.video / "index.html").write_text('<html lang="zh-CN"><head><!-- production-cloud --></head></html>')
+        for name in publisher.VIDEO_ASSETS:
+            (self.video / name).write_text(name)
+
         for name in BASE:
             (self.source / name).write_text("<head></head>" if name == "index.html" else name)
 
@@ -43,6 +49,18 @@ class PublishScheduleTests(unittest.TestCase):
 
     def published_files(self):
         return {p.relative_to(self.output).as_posix() for p in self.output.rglob("*") if p.is_file()}
+
+    def test_video_board_publishes_admin_cloud_entry_and_browser_assets(self):
+        for name in ("server.py", "启动制作看板.command", "videos.sqlite3"):
+            (self.video / name).write_text("local only")
+        self.assemble()
+        output = self.site / "video-production"
+        self.assertEqual({p.name for p in output.iterdir()}, {"index.html", *publisher.VIDEO_ASSETS})
+        html = (output / "index.html").read_text()
+        self.assertIn('data-access="pending" data-storage="cloud"', html)
+        self.assertIn('src="/access/gate.js" data-app="admin"', html)
+        self.assertIn('src="cloud.js"', html)
+        self.assertNotIn("production-cloud", html)
 
     def test_existing_four_file_schedule(self):
         self.assemble()
