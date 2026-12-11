@@ -22,18 +22,17 @@ DELIVERIES = {
     "outlineDate": "大纲提交日期",
     "scriptDate": "脚本提交日期",
     "videoDate": "视频提交日期",
-    "confirmDate": "视频确认日期",
 }
 DATE_LABELS = {**DELIVERIES, "expectedPublishDate": "预期发布日", "publishDate": "实际发布日"}
 MILESTONES = {
     "outlineState": ("outlineDate",),
     "scriptState": ("scriptDate",),
     "videoState": ("videoDate",),
-    "confirmState": ("confirmDate",),
     "publishState": ("expectedPublishDate", "publishDate"),
 }
 PROGRESS = ("待完成", "已完成", "不涉及")
 FIELDS = ("title", "type", "status", *DATE_LABELS, *MILESTONES, "notes")
+SELECT_VIDEO = "SELECT " + ", ".join(("id", "version", *FIELDS)) + " FROM videos"
 ASSETS = {
     "index.html": "text/html",
     "app.js": "text/javascript",
@@ -73,7 +72,7 @@ def initialize(db):
             )
         """)
         columns = {row[1] for row in conn.execute("PRAGMA table_info(videos)")}
-        for field in ("confirmDate", "expectedPublishDate", *MILESTONES):
+        for field in ("expectedPublishDate", *MILESTONES):
             if field not in columns:
                 default = "待完成" if field in MILESTONES else ""
                 conn.execute(f"ALTER TABLE videos ADD COLUMN {field} TEXT NOT NULL DEFAULT '{default}'")
@@ -146,7 +145,7 @@ def write_record(conn, method, record_id, body):
         # Read under the same lock as the version-checked update.
         conn.execute("BEGIN IMMEDIATE")
         conn.row_factory = sqlite3.Row
-        saved = conn.execute("SELECT * FROM videos WHERE id = ?", (record_id,)).fetchone()
+        saved = conn.execute(SELECT_VIDEO + " WHERE id = ?", (record_id,)).fetchone()
         if saved is None:
             raise RequestError(404, "这条视频已被删除，请刷新页面。")
         if saved["version"] != version:
@@ -234,7 +233,7 @@ class Handler(BaseHTTPRequestHandler):
         if listing and reading:
             with closing(sqlite3.connect(self.server.db)) as conn:
                 conn.row_factory = sqlite3.Row
-                records = [dict(row) for row in conn.execute("SELECT * FROM videos ORDER BY rowid DESC")]
+                records = [dict(row) for row in conn.execute(SELECT_VIDEO + " ORDER BY rowid DESC")]
             self.json_reply(200, records)
             return
         if not (listing and self.command == "POST" or item and self.command in ("PUT", "DELETE")):
