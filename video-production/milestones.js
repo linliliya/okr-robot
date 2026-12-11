@@ -2,7 +2,6 @@ window.productionMilestones = [
   { label: '大纲提交', date: 'outlineDate', state: 'outlineState' },
   { label: '脚本提交', date: 'scriptDate', state: 'scriptState' },
   { label: '视频提交', date: 'videoDate', state: 'videoState' },
-  { label: '视频确认', date: 'confirmDate', state: 'confirmState' },
   { label: '上线', date: 'expectedPublishDate', state: 'publishState' }
 ];
 
